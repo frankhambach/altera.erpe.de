@@ -71,20 +71,22 @@ class ImportScripts extends Command
         for ($rowIndex = 4; $rowIndex <= $maxRowIndex; $rowIndex++) {
             if ($languoidSheet->getCell([9, $rowIndex])->getValue()) {
                 $cultureName = $this->normalizeCultureName($languoidSheet->getCell([9, $rowIndex])->getValue());
-                $territoryName = TerritoryName::where('name', $cultureName)->whereIn('territory_type', ['unitary_state', 'federated_state', 'dependency'])->first();
-                if (! $territoryName) {
-                    $this->warn("Could not find a state or dependency named $cultureName");
-                }
+                if ($cultureName != 'N/A') {
+                    $territoryName = TerritoryName::where('name', $cultureName)->whereIn('territory_type', ['unitary_state', 'federal_state', 'federated_state', 'dependency'])->first();
+                    if (! $territoryName) {
+                        $this->warn("Could not find a state or dependency named $cultureName");
+                    }
 
-                $scriptName = $languoidSheet->getCell([10, $rowIndex])->getValue();
-                $script = Script::where('name', $scriptName)->first();
-                if (! $script) {
-                    $this->warn("Could not find a script named $scriptName");
-                }
+                    $scriptName = $languoidSheet->getCell([10, $rowIndex])->getValue();
+                    $script = Script::where('name', $scriptName)->first();
+                    if (! $script) {
+                        $this->warn("Could not find a script named $scriptName");
+                    }
 
-                if ($territoryName && $script) {
-                    $territoryName->territory->culture->scriptId = $script->id;
-                    $territoryName->territory->culture->save();
+                    if ($territoryName && $script) {
+                        $territoryName->territory->culture->scriptId = $script->id;
+                        $territoryName->territory->culture->save();
+                    }
                 }
             }
         }
