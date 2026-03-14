@@ -10,6 +10,11 @@ class Culture extends Model
 
     protected $fillable = ['slug'];
 
+    public function languoid()
+    {
+        return $this->belongsTo(Languoid::class);
+    }
+
     public function script()
     {
         return $this->belongsTo(Script::class);
