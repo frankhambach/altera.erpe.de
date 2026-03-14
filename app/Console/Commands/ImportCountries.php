@@ -37,7 +37,7 @@ class ImportCountries extends Command
      *
      * @var string
      */
-    protected $signature = 'import:countries {spreadsheet}';
+    protected $signature = 'import:countries {spreadsheet} {--officialNames=}';
 
     /**
      * Execute the console command.
@@ -77,6 +77,10 @@ class ImportCountries extends Command
         $maxRowIndex = $countrySheet->getHighestRow();
         for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {
             $regionName = $countrySheet->getCell([3, $rowIndex])->getValue();
+            if (! $regionName) {
+                break;
+            }
+
             $areaName = $countrySheet->getCell([4, $rowIndex])->getValue();
             $cultureName = $countrySheet->getCell([5, $rowIndex])->getValue();
             $grammaticalNumber = $this->readGrammaticalNumber($countrySheet->getCell([6, $rowIndex])->getValue());
@@ -162,12 +166,15 @@ class ImportCountries extends Command
                                 $areaName = $this->normalizeAreaName($countrySheet->getCell([12, $rowIndex])->getValue());
                                 $regionName = $countrySheet->getCell([14, $rowIndex])->getValue();
 
-                                $federalState = FederalState::create(['slug' => $federalStateSlug]);
+                                $this->validateCountryCode($countryCode, $federalStateName);
+
+                                $federalState = FederalState::create(['slug' => $federalStateSlug, 'type' => $this->readFederalStateType($type)]);
                                 $federalState->name()->create(['name' => $federalStateName, 'grammaticalNumber' => GrammaticalNumber::None]);
                                 if ($countryDemonymPrefix !== null || $countryDemonymNoun !== null) {
                                     $federalState->demonym()->create(['prefix' => $countryDemonymPrefix, 'noun' => $countryDemonymNoun, 'adjective' => $countryDemonymAdjective]);
                                 }
 
+                                $federalState->culture()->create(['slug' => $federalStateSlug]);
                                 $federalState->country()->create(['slug' => $federalStateSlug, 'code' => $countryCode, 'capital' => $capital, 'areaId' => $areas[$areaName]->id, 'regionId' => $regions[$regionName]->id]);
 
                                 $federalStates[$federalStateName] = $federalState;
@@ -183,11 +190,13 @@ class ImportCountries extends Command
                                 $federatedStateSlug = Str::slug($federatedStateName);
                                 [$federalStateCode, $federatedStateCode] = explode('-', $countryCode);
 
+                                $this->validateCountryCode($federatedStateCode, $federatedStateName);
+
                                 if (! $federalStates->has($federalStateName)) {
                                     $this->warn("Could not determine federal state $federalStateName for federated state $federatedStateName");
                                 } else {
                                     $federalState = $federalStates[$federalStateName];
-                                    $federatedState = $federalState->federatedStates()->create(['slug' => $federatedStateSlug, 'code' => $federatedStateCode]);
+                                    $federatedState = $federalState->federatedStates()->create(['slug' => $federatedStateSlug, 'code' => $federatedStateCode, 'type' => $this->readFederatedStateType($type)]);
                                     $federatedState->name()->create(['name' => $federatedStateName, 'grammaticalNumber' => $cultures[$federatedStateName]['grammaticalNumber']]);
                                     $federatedState->culture()->create(['slug' => $federatedStateSlug]);
                                 }
@@ -198,13 +207,15 @@ class ImportCountries extends Command
                             if ($iteration == FederatedState::class) {
                                 $unitaryStateName = $countryName;
                                 if ($type == 'mandate') {
-                                    $countryCode = Str::substr($countryCode, 3);
+                                    $countryCode = Str::substr($countryCode, 4);
                                 }
 
                                 if (! $countries->has($unitaryStateName)) {
                                     $unitaryStateSlug = Str::slug($unitaryStateName);
 
-                                    $unitaryState = UnitaryState::create(['slug' => $unitaryStateSlug]);
+                                    $this->validateCountryCode($countryCode, $unitaryStateName);
+
+                                    $unitaryState = UnitaryState::create(['slug' => $unitaryStateSlug, 'type' => $this->readUnitaryStateType($type)]);
                                     $unitaryState->name()->create(['name' => $unitaryStateName, 'grammaticalNumber' => $cultures[$unitaryStateName]['grammaticalNumber']]);
                                     if ($countryDemonymPrefix !== null || $countryDemonymNoun !== null) {
                                         $unitaryState->demonym()->create(['prefix' => $countryDemonymPrefix, 'noun' => $countryDemonymNoun, 'adjective' => $countryDemonymAdjective]);
@@ -221,12 +232,15 @@ class ImportCountries extends Command
                             if ($iteration == Dependency::class) {
                                 $dependencyName = $cultureName;
                                 $dependencySlug = Str::slug($dependencyName);
+                                $countryCode = Str::substr($countryCode, 4);
 
                                 if (! $countries->has($countryName)) {
                                     $this->warn("Could not determine country $countryName for dependency $dependencyName");
                                 } else {
+                                    $this->validateCountryCode($countryCode, $dependencyName);
+
                                     $country = $countries[$countryName];
-                                    $dependency = $country->dependencies()->create(['slug' => $dependencySlug, 'areaId' => $areas[$cultures[$dependencyName]['areaName']]->id, 'regionId' => $regions[$cultures[$dependencyName]['regionName']]->id]);
+                                    $dependency = $country->dependencies()->create(['slug' => $dependencySlug, 'code' => $countryCode, 'areaId' => $areas[$cultures[$dependencyName]['areaName']]->id, 'regionId' => $regions[$cultures[$dependencyName]['regionName']]->id]);
                                     $dependency->name()->create(['name' => $dependencyName, 'grammaticalNumber' => $cultures[$dependencyName]['grammaticalNumber']]);
                                     if ($countryDemonymPrefix !== null || $countryDemonymNoun !== null) {
                                         $dependency->demonym()->create(['prefix' => $countryDemonymPrefix, 'noun' => $countryDemonymNoun, 'adjective' => $countryDemonymAdjective]);
@@ -239,6 +253,10 @@ class ImportCountries extends Command
                     }
                 }
             }
+        }
+
+        if ($this->option('officialNames')) {
+            $this->readOfficialNames($this->option('officialNames'));
         }
 
         return Command::SUCCESS;
@@ -285,7 +303,24 @@ class ImportCountries extends Command
         return $value;
     }
 
-    private function readGrammaticalNumber(string $value): string
+    private function readFederalStateType(string $value): string
+    {
+        return match ($value) {
+            'federation' => 'federation',
+            'confederation' => 'confederation',
+        };
+    }
+
+    private function readFederatedStateType(string $value): string
+    {
+        return match ($value) {
+            'archidistrict' => 'archidistrict',
+            'codependency' => 'codependency',
+            'interdependency' => 'interdependency',
+        };
+    }
+
+    private function readGrammaticalNumber(?string $value): string
     {
         return match ($value) {
             '1' => 'singular',
@@ -294,10 +329,52 @@ class ImportCountries extends Command
         };
     }
 
+    private function readOfficialNames(string $fileName): void
+    {
+        $reader = new Xlsx();
+        $spreadsheet = $reader->load($fileName);
+
+        $nameSheet = $spreadsheet->getSheet(0);
+        $maxRowIndex = $nameSheet->getHighestRow();
+        for ($rowIndex = 1; $rowIndex <= $maxRowIndex; $rowIndex++) {
+            $name = $nameSheet->getCell([1, $rowIndex])->getValue();
+            $officialName = $nameSheet->getCell([2, $rowIndex])->getValue();
+            $territoryName = TerritoryName::where('name', $name)->where('territory_type', 'federal_state')->first();
+            if ($territoryName) {
+                $territoryName->territory->officialName()->create(['name' => $officialName, 'grammaticalNumber' => $this->readGrammaticalNumber($nameSheet->getCell([3, $rowIndex])->getValue())]);
+            }
+        }
+    }
+
+    private function readUnitaryStateType(string $value): string
+    {
+        return match ($value) {
+            'independency' => 'independency',
+            'mandate' => 'mandate',
+        };
+    }
+
     private function resetTable($model)
     {
         $model::query()->delete();
         $tableName = with(new $model)->getTable();
         DB::statement("ALTER TABLE $tableName AUTO_INCREMENT = 1;");
+    }
+
+    private function validateCountryCode(string $code, string $name): void
+    {
+        if (! Str::containsAll($name, str_split($code), true)) {
+            $this->warn("Code $code for $name contains characters that are not present in the name.");
+
+            return;
+        }
+
+        if (! Str::startsWith($name, $code[0])) {
+            $this->warn("Code $code for $name does not start with the same character as the name.");
+        }
+
+        if (Str::length($code) > 2 && ! Str::contains(Str::after($name, Str::lower($code[1])), $code[2], true)) {
+            $this->warn("Code $code for $name contains characters in an irregular order.");
+        }
     }
 }

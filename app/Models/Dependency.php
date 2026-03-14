@@ -14,7 +14,7 @@ class Dependency extends Model
     use HasGeometry;
     use HasName;
 
-    protected $fillable = ['areaId', 'countryId', 'regionId', 'slug'];
+    protected $fillable = ['areaId', 'code', 'countryId', 'regionId', 'slug'];
 
     protected $with = ['name'];
 

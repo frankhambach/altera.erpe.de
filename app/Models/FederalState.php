@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\FederalStateType;
 use App\Support\HasDemonym;
 use App\Support\HasGeometry;
 use App\Support\HasName;
@@ -16,13 +17,22 @@ class FederalState extends Model
     use HasName;
     use HasOfficialName;
 
-    protected $fillable = ['slug'];
+    protected $casts = [
+        'type' => FederalStateType::class,
+    ];
+
+    protected $fillable = ['slug', 'type'];
 
     protected $with = ['demonym', 'federatedStates', 'name', 'officialName'];
 
     public function country()
     {
         return $this->morphOne(Country::class, 'state');
+    }
+
+    public function culture()
+    {
+        return $this->morphOne(Culture::class, 'state');
     }
 
     public function federatedStates()
