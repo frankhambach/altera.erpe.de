@@ -2,13 +2,13 @@
 
 namespace App\Console\Commands;
 
-use App\Models\TerritoryGeometry;
 use App\Models\TerritoryName;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use MatanYadaev\EloquentSpatial\Objects\Geometry;
+use MatanYadaev\EloquentSpatial\Objects\MultiPolygon;
+use MatanYadaev\EloquentSpatial\Objects\Polygon;
 
 class ImportGeometries extends Command
 {
@@ -24,7 +24,7 @@ class ImportGeometries extends Command
      *
      * @var string
      */
-    protected $signature = 'import:geometries {geoJson*}';
+    protected $signature = 'import:geometries {geoJson*} {--resolution=}';
 
     /**
      * Execute the console command.
@@ -33,10 +33,8 @@ class ImportGeometries extends Command
      */
     public function handle()
     {
-        $this->resetTable(TerritoryGeometry::class);
-
         foreach ($this->argument('geoJson') as $fileName) {
-            $this->readGeoJson(File::get($fileName));
+            $this->readGeoJson(File::get($fileName), $this->option('resolution') ?? 'high');
         }
 
         return Command::SUCCESS;
@@ -47,7 +45,7 @@ class ImportGeometries extends Command
         return Str::of($id)->rtrim('+')->before('(');
     }
 
-    private function readGeoJson(string $geoJson)
+    private function readGeoJson(string $geoJson, string $resolution)
     {
         $featureCollection = json_decode($geoJson);
         foreach ($featureCollection->features as $feature) {
@@ -56,15 +54,13 @@ class ImportGeometries extends Command
             if (! $territoryName) {
                 $this->warn("Could not find territory for $name");
             } else {
-                $territoryName->territory->geometry()->create(['land' => Geometry::fromJson(json_encode($feature->geometry), 4326)]);
+                $geometry = Geometry::fromJson(json_encode($feature->geometry), 4326);
+                if ($geometry instanceof Polygon) {
+                    $geometry = new MultiPolygon([$geometry], 4326);
+                }
+
+                $territoryName->territory->geometries()->create(['land' => $geometry, 'resolution' => $resolution]);
             }
         }
-    }
-
-    private function resetTable($model)
-    {
-        $model::query()->delete();
-        $tableName = with(new $model)->getTable();
-        DB::statement("ALTER TABLE $tableName AUTO_INCREMENT = 1;");
     }
 }

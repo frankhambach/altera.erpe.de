@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\UnitaryStateType;
 use App\Support\HasDemonym;
 use App\Support\HasGeometry;
 use App\Support\HasName;
@@ -14,7 +15,11 @@ class UnitaryState extends Model
     use HasGeometry;
     use HasName;
 
-    protected $fillable = ['slug'];
+    protected $casts = [
+        'type' => UnitaryStateType::class,
+    ];
+
+    protected $fillable = ['slug', 'type'];
 
     protected $with = ['culture', 'demonym', 'name'];
 

@@ -6,8 +6,8 @@ use App\Models\TerritoryGeometry;
 
 trait HasGeometry
 {
-    public function geometry()
+    public function geometries()
     {
-        return $this->morphOne(TerritoryGeometry::class, 'territory');
+        return $this->morphMany(TerritoryGeometry::class, 'territory');
     }
 }
