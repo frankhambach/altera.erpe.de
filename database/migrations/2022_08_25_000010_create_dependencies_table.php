@@ -7,6 +7,16 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
+     * Reverse the migrations.
+     *
+     * @return void
+     */
+    public function down()
+    {
+        Schema::dropIfExists('dependencies');
+    }
+
+    /**
      * Run the migrations.
      *
      * @return void
@@ -16,6 +26,7 @@ return new class extends Migration
         Schema::create('dependencies', function (Blueprint $table) {
             $table->id();
             $table->string('slug');
+            $table->string('code', 2);
             $table->foreignId('country_id')
                 ->constrained()
                 ->onDelete('restrict');
@@ -29,15 +40,5 @@ return new class extends Migration
 
             $table->unique(['slug']);
         });
-    }
-
-    /**
-     * Reverse the migrations.
-     *
-     * @return void
-     */
-    public function down()
-    {
-        Schema::dropIfExists('dependencies');
     }
 };

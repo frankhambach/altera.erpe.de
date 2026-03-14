@@ -7,6 +7,16 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
+     * Reverse the migrations.
+     *
+     * @return void
+     */
+    public function down()
+    {
+        Schema::dropIfExists('federated_states');
+    }
+
+    /**
      * Run the migrations.
      *
      * @return void
@@ -17,6 +27,7 @@ return new class extends Migration
             $table->id();
             $table->string('slug');
             $table->string('code', 2);
+            $table->enum('type', ['archidistrict', 'codependency', 'interdependency']);
             $table->foreignId('federal_state_id')
                 ->constrained()
                 ->onDelete('cascade');
@@ -24,15 +35,5 @@ return new class extends Migration
 
             $table->unique(['federal_state_id', 'code']);
         });
-    }
-
-    /**
-     * Reverse the migrations.
-     *
-     * @return void
-     */
-    public function down()
-    {
-        Schema::dropIfExists('federated_states');
     }
 };

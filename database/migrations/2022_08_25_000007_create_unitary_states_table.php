@@ -7,6 +7,16 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
+     * Reverse the migrations.
+     *
+     * @return void
+     */
+    public function down()
+    {
+        Schema::dropIfExists('unitary_states');
+    }
+
+    /**
      * Run the migrations.
      *
      * @return void
@@ -16,19 +26,10 @@ return new class extends Migration
         Schema::create('unitary_states', function (Blueprint $table) {
             $table->id();
             $table->string('slug');
+            $table->enum('type', ['independency', 'mandate']);
             $table->timestamps();
 
             $table->unique(['slug']);
         });
-    }
-
-    /**
-     * Reverse the migrations.
-     *
-     * @return void
-     */
-    public function down()
-    {
-        Schema::dropIfExists('unitary_states');
     }
 };

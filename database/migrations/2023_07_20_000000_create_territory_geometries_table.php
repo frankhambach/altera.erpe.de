@@ -13,6 +13,8 @@ return new class extends Migration
      */
     public function down()
     {
+        Schema::dropIfExists('territory_territory_geometries');
+
         Schema::dropIfExists('territory_geometries');
     }
 
@@ -25,6 +27,7 @@ return new class extends Migration
     {
         Schema::create('territory_geometries', function (Blueprint $table) {
             $table->id();
+            $table->enum('resolution', ['high', 'medium', 'low']);
             $table->multiPolygon('land');
             $table->multiPolygon('sea')->nullable();
             $table->multiLineString('land_border')->nullable();
