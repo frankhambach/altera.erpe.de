@@ -5,7 +5,7 @@ import * as turf from "@turf/rewind";
 import pSBC from 'shade-blend-color';
 import './ExploreMap.css';
 
-export default function ExploreMap({ groups, dataUrl, perPage = 100, states: initialStates = [] }) {
+export default function ExploreMap({ groups, cultures = [], states: initialStates = [] }) {
     const mapRef = useRef(null);
     const svgRef = useRef(null);
     const countriesRef = useRef(null);
@@ -21,8 +21,7 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
     const [activeSubGroups, setActiveSubGroups] = useState([]);
     const [states, setStates] = useState(initialStates || []);
     const [multiGroups, setMultiGroups] = useState([]);
-    const [page, setPage] = useState(1);
-    const [lastPage, setLastPage] = useState(null);
+
     const [loading, setLoading] = useState(false);
 
     function moveTooltip(tooltip, event) {
@@ -131,6 +130,17 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
         return m;
     }, [groups]);
 
+    // quick lookup of cultures (preloaded without geometries) by id
+    const culturesMap = React.useMemo(() => {
+        const m = new Map();
+        (cultures || []).forEach(c => {
+            m.set(c.id, c);
+        });
+        return m;
+    }, [cultures]);
+
+    // quick lookup of groups by family id (not currently used but left for future use)
+
     // Build a memoized CSS string for groups (React-driven, no direct DOM writes)
     const groupStyles = React.useMemo(() => {
         if (!groups || groups.length === 0) return '';
@@ -140,7 +150,7 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
             var groupColor = pSBC(0.666, `#${group.color}`, defaultColor);
             var activeGroupStyle = `.active-g${group.id} .g${group.id} { fill: ${groupColor}; }`;
             var subGroupColor = pSBC(0.333, `#${group.color}`, defaultColor);
-            var activeSubGroupStyle = group.subGroups.map(subgGroup => `.active-sg${subgGroup.id} .sg${subgGroup.id}`).join(', ') + ` { fill: ${subGroupColor}; }`;
+            var activeSubGroupStyle = group.subGroups.map(subgGroup => `.active-sg${subgGroup.id} .g${group.id}.sg${subgGroup.id}`).join(', ') + ` { fill: ${subGroupColor}; }`;
             var activeTerritoryStyle = `.active-g${group.id} .g${group.id}:hover { fill: #${group.color} }`;
 
             // https://stackoverflow.com/questions/3942878/how-to-decide-font-color-in-white-or-black-depending-on-background-color
@@ -165,7 +175,7 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
             });
             return res;
         }, [[]]);
-    };
+    }
 
     // Build SVG stripe patterns for multiGroups and a small stylesheet mapping .multi-{key} to the pattern
     const { multiPatterns, multiPatternStyle } = React.useMemo(() => {
@@ -206,7 +216,7 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
             cartesian(stripes).forEach(combination => {
                 const selector = combination.map(c => c.selector).join('');
                 const patternName = combination.map(c => c.patternName).join('-');
-                if (patternName == 'd-d-d') return; // skip the all-default combination
+                if (patternName === 'd-d-d') return; // skip the all-default combination
                 patterns.set(patternName, { key: patternName, colors: combination.map(c => c.color), stripeWidth: 6, patternWidth: combination.length * 6 });
                 styleLines.push(`${selector} ${baseSelector} { fill: url(#mg-${patternName}); }`);
             });
@@ -233,72 +243,117 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
         return { multiPatterns: [...patterns.values()], multiPatternStyle: styleLines.join('\n') };
     }, [multiGroups, groups, subGroupToFamily]);
 
-    // quick lookup set of multi keys for class assignment
-    const multiPatternKeySet = React.useMemo(() => new Set((multiPatterns || []).map(p => p.key)), [multiPatterns]);
+    // quick lookup set of multi keys for class assignment (unused currently)
 
     // Helper to derive families from incoming culture properties (use provided families if present,
     // otherwise infer from genuses using subGroupToFamily map)
     const deriveFamiliesFromProps = (props) => {
         if (!props) return [];
-        if (Array.isArray(props.families) && props.families.length > 0) return props.families;
+        if (Array.isArray(props.groups) && props.groups.length > 0) {
+            return props.groups;
+        }
+
         const subGroupIds = props.subGroups || [];
-        const families = subGroupIds.map(subGroupId => subGroupToFamily.get(subGroupId)).filter(Boolean);
+        const families = subGroupIds.map(subGroupId => subGroupToFamily.get(subGroupId)).filter(Boolean).map(group => group.id);
         return [...new Set(families)];
     };
 
-    // Fetch a page of states from the server
-    async function fetchPage(pageToLoad = 1) {
+    // Load geojson files directly from public storage: first low resolution, then replace with medium
+    async function loadResolutions() {
         if (loading) return;
-        if (lastPage && pageToLoad > lastPage) return;
         setLoading(true);
-        const url = new URL(dataUrl, window.location.origin);
-        url.searchParams.set('page', pageToLoad);
-        url.searchParams.set('per_page', perPage);
 
-        const res = await fetch(url.toString(), { credentials: 'same-origin' });
-        if (!res.ok) {
+        const base = '/storage/geojson/';
+        const lowUrl = base + 'territories-low.geojson';
+        const mediumUrl = base + 'territories-medium.geojson';
+
+        const parseCollection = (json) => {
+            const features = (json && json.features) || [];
+            return features.map(f => {
+                const id = f.properties?.id ?? null;
+                const meta = culturesMap.get(id) || {};
+                //console.log(meta);
+                return {
+                    id: id,
+                    slug: meta.slug || null,
+                    name: f.properties?.name || meta.name || null,
+                    countryName: f.properties?.countryName || meta.countryName || null,
+                    geometry: { land: f.geometry },
+                    languoid: meta.languoid || null,
+                    groups: meta.groups || [],
+                    subGroups: meta.subGroups || [],
+                    script: meta.script || null,
+                };
+            }).filter(s => s.id !== null);
+        };
+
+        try {
+            // load low resolution first
+            const resLow = await fetch(lowUrl, { credentials: 'same-origin' });
+            if (resLow.ok) {
+                const jsonLow = await resLow.json();
+                const lowStates = parseCollection(jsonLow);
+                setStates(prev => {
+                    const map = new Map(prev.map(s => [s.id, s]));
+                    lowStates.forEach(s => map.set(s.id, s));
+                    return Array.from(map.values());
+                });
+                console.log('loaded low resolution with', lowStates.length, 'states');
+
+                // update multiGroups from lowStates
+                setMultiGroups(prev => {
+                    const map = new Map();
+                    prev.forEach(mg => map.set((mg || []).sort().join('-'), mg));
+                    lowStates.filter(t => (t.subGroups || []).length > 1).forEach(t => {
+                        const sg = (t.subGroups || []).slice().sort();
+                        const key = sg.join('-');
+                        if (!map.has(key)) map.set(key, sg);
+                    });
+                    return Array.from(map.values());
+                });
+            }
+
+            // then load medium resolution and replace geometries when present
+            const resMed = await fetch(mediumUrl, { credentials: 'same-origin' });
+            if (resMed.ok) {
+                const jsonMed = await resMed.json();
+                const medStates = parseCollection(jsonMed);
+                setStates(prev => {
+                    const map = new Map(prev.map(s => [s.id, s]));
+                    medStates.forEach(s => {
+                        const existing = map.get(s.id) || {};
+                        // replace geometry and also overwrite name/countryName if present in medium
+                        const merged = Object.assign({}, existing, s, { geometry: s.geometry });
+                        map.set(s.id, merged);
+                    });
+                    return Array.from(map.values());
+                });
+                console.log('loaded medium resolution with', medStates.length, 'states');
+
+                // update multiGroups with any new combos from medium
+                setMultiGroups(prev => {
+                    const map = new Map();
+                    prev.forEach(mg => map.set((mg || []).sort().join('-'), mg));
+                    medStates.filter(t => (t.subGroups || []).length > 1).forEach(t => {
+                        const sg = (t.subGroups || []).slice().sort();
+                        const key = sg.join('-');
+                        if (!map.has(key)) map.set(key, sg);
+                    });
+                    return Array.from(map.values());
+                });
+            }
+        /*} catch (e) {
+            console.error('Failed to load geojson resolutions', e);*/
+        } finally {
             setLoading(false);
-            return;
         }
-        const json = await res.json();
-        const newStates = json.data || [];
-        setStates(prev => {
-            const map = new Map();
-            prev.forEach(s => map.set(s.id, s));
-            newStates.forEach(s => map.set(s.id, s));
-            return Array.from(map.values());
-        });
-        setMultiGroups(prev => {
-            const map = new Map();
-            prev.forEach(multiGroup => map.set(multiGroup.sort().join('-'), multiGroup));
-            newStates.filter(territory => territory.subGroups.length > 1).forEach(territory => {
-                var subGroupIds = territory.subGroups.sort();
-                var key = subGroupIds.join('-');
-                if (!map.has(key)) {
-                    map.set(key, subGroupIds);
-                }
-            });
-            return Array.from(map.values());
-        })
-        setPage(json.pagination.current_page);
-        setLastPage(json.pagination.last_page);
-        setLoading(false);
     }
 
     useEffect(() => {
-        // Initial load
-        fetchPage(1);
+        // Load low then medium resolution files on mount
+        loadResolutions();
     }, []);
 
-    // Auto-load next page whenever the previous page finished loading and more pages exist
-    useEffect(() => {
-        if (loading) return; // wait until current load completes
-        if (lastPage === null) return; // don't act before we know pagination
-        if (page < lastPage) {
-            // load next page sequentially
-            fetchPage(page + 1);
-        }
-    }, [loading, page, lastPage]);
 
     // Initialize SVG, projection, groups and handlers once
     useEffect(() => {
@@ -433,6 +488,10 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
                 .attr('class', data => {
                     const subGroupIds = data.properties.subGroups || [];
                     const groups = (Array.isArray(data.properties.groups) && data.properties.groups.length) ? data.properties.groups : (subGroupIds.map(id => subGroupToFamily.get(id)).filter(Boolean));
+                    if (data.properties.name == 'Madeira') {
+                        console.log(data.properties);
+                        console.log(groups);
+                    }
                     const groupClasses = (groups || []).map(group => 'g' + group.id).join(' ');
                     const subGroupClasses = subGroupIds.map(id => 'sg' + id).join(' ');
                     return `territory ${groupClasses} ${subGroupClasses}`;
@@ -442,8 +501,9 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
                  .on('mouseover', function(event, d) {
                     // determine families and genuses (use provided families if present, otherwise infer)
                     const familiesArr = deriveFamiliesFromProps(d.properties);
+                    //console.log(familiesArr);
                     const genusesArr = d.properties.subGroups || [];
-                    setActiveGroups(familiesArr.map(f => f.id));
+                    setActiveGroups(familiesArr);
                     setActiveSubGroups(genusesArr);
                     setActiveTerritory(d.properties || null);
                     showTooltipAt(event);
@@ -466,10 +526,9 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
 ,
             // UPDATE
             update => update.attr('d', pathRef.current).attr('class', d => {
-                const genusesArr = d.properties.subGroups || [];
-                const genusIds = genusesArr;
-                const familiesArr = (Array.isArray(d.properties.families) && d.properties.families.length) ? d.properties.families : (genusIds.map(id => subGroupToFamily.get(id)).filter(Boolean));
-                const famClasses = (familiesArr || []).map(f => 'g' + f.id).join(' ');
+                const genusIds = d.properties.subGroups || [];
+                const familiesArr = (Array.isArray(d.properties.groups) && d.properties.groups.length) ? d.properties.groups : (genusIds.map(id => subGroupToFamily.get(id)).filter(Boolean).map(group => group.id));
+                const famClasses = (familiesArr || []).map(g => 'g' + g).join(' ');
                 const sgClasses = genusIds.map(id => 'sg' + id).join(' ');
                 return `territory ${famClasses} ${sgClasses}`;
                     //return "territory country-" + d.properties.slug + ' ' + (d.properties.families || []).map(family => 'g' + family.id).join(' ') + ' ' + (d.properties.genuses || []).map(genus => "sg" + genus.id).join(' ');
@@ -499,37 +558,48 @@ export default function ExploreMap({ groups, dataUrl, perPage = 100, states: ini
                 <svg style={{position: 'absolute', width: 0, height: 0}} aria-hidden="true">
                     <defs>
                         {multiPatterns.map(p => (
-                            <pattern id={`mg-${p.key}`} key={p.key} patternUnits="userSpaceOnUse" width={p.patternWidth} height={p.stripeWidth} patternTransform="rotate(45)">
+                            <pattern id={`mg-${p.key}`} key={p.key} patternUnits="userSpaceOnUse" width={p.patternWidth}
+                                     height={p.stripeWidth} patternTransform="rotate(45)">
                                 {p.colors.map((color, i) => (
-                                    <rect key={i} x={i * p.stripeWidth} y={0} width={p.stripeWidth} height={p.stripeWidth} fill={color} />
+                                    <rect key={i} x={i * p.stripeWidth} y={0} width={p.stripeWidth}
+                                          height={p.stripeWidth} fill={color}/>
                                 ))}
                             </pattern>
                         ))}
                     </defs>
                 </svg>
             ) : null}
-            <div className={`${activeGroups.map(groupId => `active-g${groupId}`).join(' ')} ${activeSubGroups.map(subGroupId => `active-sg${subGroupId}`).join(' ')}`} ref={mapRef}></div>
+            <div
+                className={`${activeGroups.map(groupId => `active-g${groupId}`).join(' ')} ${activeSubGroups.map(subGroupId => `active-sg${subGroupId}`).join(' ')}`}
+                ref={mapRef}></div>
+            <div className="title">
+                <h1>Explore<br/><em>Altera</em></h1>
+            </div>
             {/* single tooltip div used for all territories; content rendered by React from activeTerritory */}
-            <div ref={tooltipRef} role="tooltip" aria-hidden="true" className={`tooltip ${activeGroups?.length == 1 ? 'g' + activeGroups[0] : ''}`} style={{position: 'absolute', zIndex: 1001, pointerEvents: 'none'}}>
-                { activeTerritory ? (
+            <div ref={tooltipRef} role="tooltip" aria-hidden="true"
+                 className={`tooltip ${activeGroups?.length === 1 ? 'g' + activeGroups[0] : ''}`}
+                 style={{position: 'absolute', zIndex: 1001, pointerEvents: 'none'}}>
+                {activeTerritory ? (
                     <>
                         <div className="arrow"></div>
                         <div className="state-name">
                             <div className="territory-name">{activeTerritory.name}</div>
-                            { activeTerritory.countryName ? <div className="country-name">{activeTerritory.countryName}</div> : null }
+                            {activeTerritory.countryName ?
+                                <div className="country-name">{activeTerritory.countryName}</div> : null}
                         </div>
-                        { activeTerritory.languoid?.name ? (
+                        {activeTerritory.languoid?.name ? (
                             <div className="details">
                                 <div className="language-name">{activeTerritory.languoid?.name}</div>
                                 <div className="language-code">{activeTerritory.languoid?.code}</div>
                                 <div className="footer">
-                                    <div className="language-family-name">{([...tooltipFamilies.values()] || []).map(f => f.name).sort().join(', ')}</div>
+                                    <div
+                                        className="language-family-name">{([...tooltipFamilies.values()] || []).map(f => f.name).sort().join(', ')}</div>
                                     <div className="script-name">{activeTerritory.script}</div>
                                 </div>
                             </div>
-                        ) : null }
+                        ) : null}
                     </>
-                ) : null }
+                ) : null}
             </div>
         </>
     );

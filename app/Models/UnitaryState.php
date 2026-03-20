@@ -21,8 +21,6 @@ class UnitaryState extends Model
 
     protected $fillable = ['slug', 'type'];
 
-    protected $with = ['culture', 'demonym', 'name'];
-
     public function country()
     {
         return $this->morphOne(Country::class, 'state');

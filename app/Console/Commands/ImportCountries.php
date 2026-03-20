@@ -37,7 +37,7 @@ class ImportCountries extends Command
      *
      * @var string
      */
-    protected $signature = 'import:countries {spreadsheet} {--officialNames=}';
+    protected $signature = 'import:countries {spreadsheet} {--officialNames=} {--representations=}';
 
     /**
      * Execute the console command.
@@ -259,6 +259,10 @@ class ImportCountries extends Command
             $this->readOfficialNames($this->option('officialNames'));
         }
 
+        if ($this->option('representations')) {
+            $this->readRepresentations($this->option('representations'));
+        }
+
         return Command::SUCCESS;
     }
 
@@ -342,6 +346,23 @@ class ImportCountries extends Command
             $territoryName = TerritoryName::where('name', $name)->where('territory_type', 'federal_state')->first();
             if ($territoryName) {
                 $territoryName->territory->officialName()->create(['name' => $officialName, 'grammaticalNumber' => $this->readGrammaticalNumber($nameSheet->getCell([3, $rowIndex])->getValue())]);
+            }
+        }
+    }
+
+    private function readRepresentations(string $fileName): void
+    {
+        $reader = new Xlsx();
+        $spreadsheet = $reader->load($fileName);
+
+        $regionSheet = $spreadsheet->getSheet(0);
+        $maxRowIndex = $regionSheet->getHighestRow();
+        for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {
+            $name = $regionSheet->getCell([1, $rowIndex])->getValue();
+            $color = $regionSheet->getCell([2, $rowIndex])->getValue();
+            $territoryName = TerritoryName::where('name', $name)->where('territory_type', 'region')->first();
+            if ($territoryName) {
+                $territoryName->territory->representation()->create(['color' => hexdec($color)]);
             }
         }
     }

@@ -19,8 +19,6 @@ class FederatedState extends Model
 
     protected $fillable = ['federalStateId', 'code', 'slug', 'type'];
 
-    protected $with = ['culture', 'name'];
-
     public function culture()
     {
         return $this->morphOne(Culture::class, 'state');

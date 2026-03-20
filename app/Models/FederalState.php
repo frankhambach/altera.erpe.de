@@ -23,8 +23,6 @@ class FederalState extends Model
 
     protected $fillable = ['slug', 'type'];
 
-    protected $with = ['demonym', 'federatedStates', 'name', 'officialName'];
-
     public function country()
     {
         return $this->morphOne(Country::class, 'state');

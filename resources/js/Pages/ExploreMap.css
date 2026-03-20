@@ -5,6 +5,36 @@ html, body {
     margin: 0;
     padding: 0;
 }
+
+.title {
+    position: absolute;
+    left: 15%;
+    top: 30px;
+}
+.title h1 {
+    text-transform: uppercase;
+    font-family: cormorantgaramond-semibold,cormorantgaramond,cormorant garamond,serif;
+    font-weight: 700;
+    font-size: 79px;
+    line-height: .9em;
+}
+.title h1 em {
+    color: #E4884A;
+    font-style: normal;
+}
+.title label {
+    font-family: caudex,serif;
+    font-size: 18px;
+    padding: .4em 0;
+    margin: 0;
+    display: inline-block;
+}
+.title .ui-widget {
+    font-family: caudex,serif;
+    font-size: 18px;
+}
+
+
 .map {
     width: 100%;
     height: 100vh;

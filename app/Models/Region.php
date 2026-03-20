@@ -14,8 +14,6 @@ class Region extends Model
 
     protected $fillable = ['continentId', 'slug'];
 
-    protected $with = ['name', 'quarters'];
-
     public function continent()
     {
         return $this->belongsTo(Continent::class);
@@ -34,5 +32,10 @@ class Region extends Model
     public function quarters()
     {
         return $this->hasMany(Quarter::class);
+    }
+
+    public function representation()
+    {
+        return $this->morphOne(TerritoryRepresentation::class, 'territory');
     }
 }

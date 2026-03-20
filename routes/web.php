@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\MapAspect;
 use App\Http\Controllers\AreaController;
 use App\Http\Controllers\ContinentController;
 use App\Http\Controllers\CountryController;
@@ -11,11 +12,8 @@ use App\Http\Controllers\QuarterController;
 use App\Http\Controllers\RegionController;
 use App\Http\Controllers\UnitaryStateController;
 use App\Models\Country;
-use App\Models\Languoid;
 use Illuminate\Foundation\Application;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Str;
 use Inertia\Inertia;
 
 /*
@@ -55,44 +53,9 @@ Route::get('/alteradle', function () {
     ]);
 });
 
-// Explore map page: only build and pass `groups` and the data endpoint URL; the client will fetch cultures in pages
-Route::get('/explore/map', function () {
-    // Build groups from all languoids and the pivot table (small payload compared to all geometries)
-    $languoids = Languoid::with('representation', 'source')->get()->keyBy('id');
-    $relations = DB::table('languoids_languoids')->get();
-
-    $parentsMap = [];
-    $childrenMap = [];
-    foreach ($relations as $rel) {
-        $child = (int) $rel->child_languoid_id;
-        $parent = (int) $rel->parent_languoid_id;
-        $parentsMap[$child][] = $parent;
-        $childrenMap[$parent][] = $child;
-    }
-
-    $allLanguoidIds = $languoids->keys()->all();
-    $familyIds = array_values(array_filter($allLanguoidIds, fn ($id) => empty($parentsMap[$id] ?? [])));
-
-    $groups = array_map(function ($id) use ($languoids, $childrenMap) {
-        return [
-            'id' => $id,
-            'slug' => $languoids[$id]->slug,
-            'name' => $languoids[$id]->name,
-            'color' => $languoids[$id]->representation?->color ? dechex($languoids[$id]->representation?->color) : Str::substr(md5($languoids[$id]->name), 0, 6),
-            'subGroups' => array_values(array_map(fn ($childId) => [
-                'id' => $childId,
-                'slug' => $languoids[$childId]->slug,
-                'name' => $languoids[$childId]->name,
-            ], $childrenMap[$id] ?? [])),
-        ];
-    }, $familyIds);
-
-    return Inertia::render('ExploreMap', [
-        'groups' => $groups,
-        'dataUrl' => route('map.data'),
-        'perPage' => 100,
-    ]);
-});
+// Explore map page: build and pass `groups`, all culture/language data (no geometries) and the data endpoint URL;
+// the client will fetch geometries in pages from the MapController.
+Route::get('/explore/map/{aspect?}', [MapController::class, 'map'])->whereIn('aspect', ['languages', 'regions', 'religions', 'scripts'] /*MapAspect::cases()*/);
 
 // Data endpoint for paginated cultures (AJAX)
 Route::get('/explore/map/data', [MapController::class, 'data'])->name('map.data');
