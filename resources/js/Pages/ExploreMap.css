@@ -29,7 +29,7 @@ html, body {
     margin: 0;
     display: inline-block;
 }
-.title .ui-widget {
+.title #aspect-select {
     font-family: caudex,serif;
     font-size: 18px;
 }

@@ -1,11 +1,12 @@
 import React, {useEffect, useRef, useState} from 'react';
 import { Head } from '@inertiajs/inertia-react';
+import { Inertia } from '@inertiajs/inertia';
 import * as d3 from "d3";
 import * as turf from "@turf/rewind";
 import pSBC from 'shade-blend-color';
 import './ExploreMap.css';
 
-export default function ExploreMap({ groups, cultures = [], states: initialStates = [] }) {
+export default function ExploreMap({ groups, cultures = [], states: initialStates = [], aspect = '' }) {
     const mapRef = useRef(null);
     const svgRef = useRef(null);
     const countriesRef = useRef(null);
@@ -20,7 +21,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
     const [activeTerritory, setActiveTerritory] = useState(null);
     const [activeSubGroups, setActiveSubGroups] = useState([]);
     const [states, setStates] = useState(initialStates || []);
-    const [multiGroups, setMultiGroups] = useState([]);
+    //const [multiGroups, setMultiGroups] = useState([]);
 
     const [loading, setLoading] = useState(false);
 
@@ -131,13 +132,14 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
     }, [groups]);
 
     // quick lookup of cultures (preloaded without geometries) by id
-    const culturesMap = React.useMemo(() => {
-        const m = new Map();
-        (cultures || []).forEach(c => {
-            m.set(c.id, c);
-        });
-        return m;
-    }, [cultures]);
+    const culturesMap = React.useMemo(() => new Map(cultures.map(culture => [culture.id, culture])), [cultures]);
+    const multiGroups = React.useMemo(() => new Map(cultures.filter(culture => culture.subGroups.length > 1).map(culture => culture.subGroups.slice().sort()).map(subGroupIds => [subGroupIds.join('-'), subGroupIds]).values()), [cultures]);
+
+    // ref that always points to the latest culturesMap so event handlers (closures) can read fresh data
+    const culturesMapRef = useRef(culturesMap);
+    useEffect(() => {
+        culturesMapRef.current = culturesMap;
+    }, [culturesMap]);
 
     // quick lookup of groups by family id (not currently used but left for future use)
 
@@ -272,17 +274,12 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
             return features.map(f => {
                 const id = f.properties?.id ?? null;
                 const meta = culturesMap.get(id) || {};
-                //console.log(meta);
                 return {
                     id: id,
                     slug: meta.slug || null,
                     name: f.properties?.name || meta.name || null,
                     countryName: f.properties?.countryName || meta.countryName || null,
                     geometry: { land: f.geometry },
-                    languoid: meta.languoid || null,
-                    groups: meta.groups || [],
-                    subGroups: meta.subGroups || [],
-                    script: meta.script || null,
                 };
             }).filter(s => s.id !== null);
         };
@@ -296,19 +293,6 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                 setStates(prev => {
                     const map = new Map(prev.map(s => [s.id, s]));
                     lowStates.forEach(s => map.set(s.id, s));
-                    return Array.from(map.values());
-                });
-                console.log('loaded low resolution with', lowStates.length, 'states');
-
-                // update multiGroups from lowStates
-                setMultiGroups(prev => {
-                    const map = new Map();
-                    prev.forEach(mg => map.set((mg || []).sort().join('-'), mg));
-                    lowStates.filter(t => (t.subGroups || []).length > 1).forEach(t => {
-                        const sg = (t.subGroups || []).slice().sort();
-                        const key = sg.join('-');
-                        if (!map.has(key)) map.set(key, sg);
-                    });
                     return Array.from(map.values());
                 });
             }
@@ -328,19 +312,6 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                     });
                     return Array.from(map.values());
                 });
-                console.log('loaded medium resolution with', medStates.length, 'states');
-
-                // update multiGroups with any new combos from medium
-                setMultiGroups(prev => {
-                    const map = new Map();
-                    prev.forEach(mg => map.set((mg || []).sort().join('-'), mg));
-                    medStates.filter(t => (t.subGroups || []).length > 1).forEach(t => {
-                        const sg = (t.subGroups || []).slice().sort();
-                        const key = sg.join('-');
-                        if (!map.has(key)) map.set(key, sg);
-                    });
-                    return Array.from(map.values());
-                });
             }
         /*} catch (e) {
             console.error('Failed to load geojson resolutions', e);*/
@@ -353,6 +324,20 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
         // Load low then medium resolution files on mount
         loadResolutions();
     }, []);
+
+    // aspect prop from server; keep local state so the select updates instantly while Inertia visit runs
+    const [currentAspect, setCurrentAspect] = React.useState(aspect || '');
+
+    // sync whenever the server-provided aspect changes (Inertia visit may update props)
+    React.useEffect(() => setCurrentAspect(aspect || ''), [aspect]);
+
+    function handleAspectChange(event) {
+        const next = event.target.value || '';
+        setCurrentAspect(next);
+        const url = next ? `/explore/map/${next}` : '/explore/map';
+        // Use Inertia to visit the new URL without full page reload and preserve component state
+        Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
+    }
 
 
     // Initialize SVG, projection, groups and handlers once
@@ -486,59 +471,73 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
         selection.join(
             enter => enter.append('path')
                 .attr('class', data => {
-                    const subGroupIds = data.properties.subGroups || [];
-                    const groups = (Array.isArray(data.properties.groups) && data.properties.groups.length) ? data.properties.groups : (subGroupIds.map(id => subGroupToFamily.get(id)).filter(Boolean));
-                    if (data.properties.name == 'Madeira') {
-                        console.log(data.properties);
-                        console.log(groups);
+                    const id = data.properties.id;
+                    const culture = culturesMapRef.current.get(id);
+                    if (!culture) {
+                        return 'territory';
                     }
-                    const groupClasses = (groups || []).map(group => 'g' + group.id).join(' ');
-                    const subGroupClasses = subGroupIds.map(id => 'sg' + id).join(' ');
+
+                    const subGroupIds = culture.subGroups;
+                    const groupIds = (Array.isArray(culture.groups) && culture.groups.length) ? culture.groups : (subGroupIds.map(id => subGroupToFamily.get(id)).filter(Boolean).map(group => group.id));
+
+                    const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
+                    const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
                     return `territory ${groupClasses} ${subGroupClasses}`;
                 })
-                 .attr('d', pathRef.current)
-                 .style('opacity', 1)
-                 .on('mouseover', function(event, d) {
-                    // determine families and genuses (use provided families if present, otherwise infer)
-                    const familiesArr = deriveFamiliesFromProps(d.properties);
-                    //console.log(familiesArr);
-                    const genusesArr = d.properties.subGroups || [];
-                    setActiveGroups(familiesArr);
-                    setActiveSubGroups(genusesArr);
-                    setActiveTerritory(d.properties || null);
+                .attr('d', pathRef.current)
+                .style('opacity', 1)
+                .on('mouseover', function(event, data) {
+                    const id = data.properties.id;
+                    const culture = culturesMapRef.current.get(id);
+                    if (culture) {
+                        const subGroupIds = culture.subGroups;
+                        const groupIds = (Array.isArray(culture.groups) && culture.groups.length) ? culture.groups : (subGroupIds.map(id => subGroupToFamily.get(id)).filter(Boolean).map(group => group.id));
+
+                        setActiveGroups(groupIds);
+                        setActiveSubGroups(subGroupIds);
+                    }
+
+                    // merge: let culture metadata override any stale geometry-derived properties
+                    setActiveTerritory(Object.assign({}, data.properties || {}, culture));
                     showTooltipAt(event);
-                 })
+                })
                 .on('mousemove', function(event) {
                     moveTooltipTo(event);
                 })
                 .on('mouseout', function() {
                     hideTooltip();
                 })
-                /*.on('click', function(event, d) {
-                    // open tooltip on tap/click for mobile
-                    // prevent default to avoid synthetic mouse events and stop propagation so document handler won't hide it
-                    if (event.preventDefault) event.preventDefault();
-                    event.stopPropagation();
-                    setActiveFamily(d.properties.families && d.properties.families[0] ? d.properties.families[0].slug : null);
-                    setActiveCulture(d.properties || null);
-                    showTooltipAt(event);
-                })*/
-,
+            /*.on('click', function(event, d) {
+                // open tooltip on tap/click for mobile
+                // prevent default to avoid synthetic mouse events and stop propagation so document handler won't hide it
+                if (event.preventDefault) event.preventDefault();
+                event.stopPropagation();
+                setActiveFamily(d.properties.families && d.properties.families[0] ? d.properties.families[0].slug : null);
+                setActiveCulture(d.properties || null);
+                showTooltipAt(event);
+            })*/
+            ,
             // UPDATE
-            update => update.attr('d', pathRef.current).attr('class', d => {
-                const genusIds = d.properties.subGroups || [];
-                const familiesArr = (Array.isArray(d.properties.groups) && d.properties.groups.length) ? d.properties.groups : (genusIds.map(id => subGroupToFamily.get(id)).filter(Boolean).map(group => group.id));
-                const famClasses = (familiesArr || []).map(g => 'g' + g).join(' ');
-                const sgClasses = genusIds.map(id => 'sg' + id).join(' ');
-                return `territory ${famClasses} ${sgClasses}`;
-                    //return "territory country-" + d.properties.slug + ' ' + (d.properties.families || []).map(family => 'g' + family.id).join(' ') + ' ' + (d.properties.genuses || []).map(genus => "sg" + genus.id).join(' ');
+            update => update.attr('d', pathRef.current).attr('class', data => {
+                    const id = data.properties.id;
+                    const culture = culturesMapRef.current.get(id);
+                    if (!culture) {
+                        return 'territory';
+                    }
+
+                    const subGroupIds = culture.subGroups;
+                    const groupIds = (Array.isArray(culture.groups) && culture.groups.length) ? culture.groups : (subGroupIds.map(id => subGroupToFamily.get(id)).filter(Boolean).map(group => group.id));
+
+                    const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
+                    const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
+                    return `territory ${groupClasses} ${subGroupClasses}`;
                 }
             ),
             // EXIT
             exit => exit.remove()
         );
 
-    }, [states]);
+    }, [states, aspect, groups, multiGroups, culturesMap]);
 
     // before return, compute tooltip families derived from activeTerritory
     const tooltipFamilies = new Set(activeTerritory ? (Array.isArray(activeTerritory.groups) && activeTerritory.groups.length ? activeTerritory.groups : (activeTerritory.subGroups || []).map(g =>  subGroupToFamily.get(g)).filter(Boolean)) : []);
@@ -574,6 +573,15 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                 ref={mapRef}></div>
             <div className="title">
                 <h1>Explore<br/><em>Altera</em></h1>
+                {/* aspect switcher combobox */}
+                <div className="aspect-switcher">
+                    <label htmlFor="aspect-select">by </label>
+                    <select id="aspect-select" aria-label="Map view" value={currentAspect} onChange={handleAspectChange} style={{padding: '6px 8px', borderRadius: 6}}>
+                        <option value="">Map</option>
+                        <option value="regions">Regions</option>
+                        <option value="languages">Languages</option>
+                    </select>
+                </div>
             </div>
             {/* single tooltip div used for all territories; content rendered by React from activeTerritory */}
             <div ref={tooltipRef} role="tooltip" aria-hidden="true"

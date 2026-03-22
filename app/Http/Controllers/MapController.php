@@ -180,7 +180,7 @@ class MapController extends BaseController
                         'id' => $languoid->id,
                         'slug' => $languoid->slug,
                         'name' => $languoid->name,
-                        'color' => $languoid->color ? dechex($languoid->color) : Str::substr(md5($languoid->name), 0, 6),
+                        'color' => $languoid->color ? Str::padLeft(dechex($languoid->color), 6, '0') : Str::substr(md5($languoid->name), 0, 6),
                         'subGroups' => ($childIds->get($languoid->id) ?? collect())->map(fn ($childId) => [
                             'id' => $childId,
                             'slug' => $languoids[$childId]->slug,
@@ -242,7 +242,7 @@ class MapController extends BaseController
                     'id' => $region->id,
                     'slug' => $region->slug,
                     'name' => $region->name,
-                    'color' => $region->color ? dechex($region->color) : Str::substr(md5($region->name), 0, 6),
+                    'color' => $region->color ? Str::padLeft(dechex($region->color), 6, '0') : Str::substr(md5($region->name), 0, 6),
                     'subGroups' => ($subGroups->get($region->id) ?? [])->map(fn ($subGroup) => ['id' => $subGroup->area_id])->values()->all(),
                 ]);
 
@@ -258,6 +258,7 @@ class MapController extends BaseController
         return Inertia::render('ExploreMap', [
             'groups' => $groups->values()->all(),
             'cultures' => $cultures->values()->all(),
+            'aspect' => $aspect ?? '',
         ]);
     }
 
