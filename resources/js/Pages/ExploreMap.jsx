@@ -16,14 +16,37 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
     const tooltipRef = useRef(null);
     const tooltipAnimationFrameRef = useRef(null);
     const tooltipTimeoutRef = useRef(null);
+    const zoomRef = useRef(null);
+    const rotateRef = useRef(null);
 
     const [activeGroups, setActiveGroups] = useState([]);
     const [activeTerritory, setActiveTerritory] = useState(null);
     const [activeSubGroups, setActiveSubGroups] = useState([]);
     const [states, setStates] = useState(initialStates || []);
+    // UI: detail panel
+    const [panelVisible, setPanelVisible] = useState(false);
+    const [panelData, setPanelData] = useState(null);
+    const panelVisibleRef = useRef(panelVisible);
+    useEffect(() => { panelVisibleRef.current = panelVisible; }, [panelVisible]);
     //const [multiGroups, setMultiGroups] = useState([]);
 
     const [loading, setLoading] = useState(false);
+
+    const rotationRef = useRef([0, 0, 0]);
+    const scaleRef = useRef(1);
+
+    const initialScale = 500;
+    const maxScaleFactor = 5;
+
+    function render() {
+        projectionRef.current
+            .rotate(rotationRef.current)
+            .scale(baseScale * scaleRef.current);
+
+        d3.select(svgRef.current)
+            .selectAll("path")
+            .attr("d", path);
+    }
 
     function moveTooltip(tooltip, event) {
         if (tooltipAnimationFrameRef.current) {
@@ -141,6 +164,142 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
         culturesMapRef.current = culturesMap;
     }, [culturesMap]);
 
+    // fly-to animation: rotate/scale/translate projection to center a feature, optionally show panel
+    function flyToCulture(cultureId, showPanel = true) {
+        const state = states.find(s => s.id === cultureId);
+        if (!state || !state.geometry || !projectionRef.current || !countriesRef.current || !svgRef.current) return;
+
+        const geom = turf.rewind(state.geometry.land, { reverse: true });
+        console.log(geom);
+        const centroid = d3.geoCentroid(geom) || [0, 0];
+
+        const proj = projectionRef.current;
+        const startRotate = proj.rotate();
+        const startScale = proj.scale();
+        const startTranslate = proj.translate ? proj.translate() : [document.body.getBoundingClientRect().width / 2, document.body.getBoundingClientRect().height / 2];
+
+        const width = document.body.getBoundingClientRect().width;
+        const height = document.body.getBoundingClientRect().height;
+
+        const targetRotate = [-centroid[0], -centroid[1]];
+        const targetTranslate = startTranslate;
+        //const targetTranslate = [width / 2, showPanel ? height / 3 : height / 2];
+
+        // compute a target scale that fits the geometry into the available area
+        //const targetScale = startScale;
+        const tmp = proj.copy ? proj.copy() : d3.geoOrthographic();
+        tmp.rotate([targetRotate[0], targetRotate[1]]).translate([targetTranslate[0], targetTranslate[1]]).scale(startScale);
+        const tmpPath = d3.geoPath().projection(tmp);
+        /*const b = tmpPath.bounds(geom);
+        const dx = Math.max(1, Math.abs(b[1][0] - b[0][0]));
+        const dy = Math.max(1, Math.abs(b[1][1] - b[0][1]));*/
+        const [[x0, y0], [x1, y1]] = tmpPath.bounds(geom);
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const targetK = Math.min(maxScaleFactor, Math.min(width / dx, height / dy) * 0.8);// / initialScale;
+
+        const padding = 40;
+        const availW = width - padding;
+        const availH = (showPanel ? height / 3 : height) - padding;
+        const scaleFactor = Math.min(availW / dx, availH / dy);
+        const targetScale = Math.max(100, startScale * Math.min(scaleFactor, 4));
+        console.log(targetK);
+
+        const rotateInterp = d3.interpolate(startRotate, targetRotate);
+        //const scaleInterp = d3.interpolate(startScale, targetScale);
+        const startTransform = d3.zoomTransform(svgRef.current.node());
+        const endTransform = d3.zoomIdentity.scale(targetK);
+
+        const zoomInterp = d3.interpolate(startTransform, endTransform);
+
+        const startK = d3.zoomTransform(svgRef.current.node()).k;
+        const kInterp = d3.interpolate(startK, targetK);
+
+        setActiveTerritory(state);
+        d3.transition()
+            .duration(1250)
+            .tween("rotate", () => {
+                //const r = d3.interpolate(proj.rotate(), targetRotate);
+                return t => {
+                    rotateRef.current = rotateInterp(t);
+                    proj.rotate(rotateInterp(t));
+                    pathRef.current = d3.geoPath().projection(proj);
+                    countriesRef.current.selectAll('path').attr('d', pathRef.current);
+                    //globeRef.current.attr('r', proj.scale());
+
+                    //svgRef.current.call(zoomRef.current.transform, d3.zoomIdentity.scale(targetK));
+                    svgRef.current.call(zoomRef.current.transform, d3.zoomIdentity.scale(kInterp(t)));
+                }
+            })
+            /*.call(
+                zoomRef.current.transform,
+                d3.zoomIdentity.scale(targetK)
+            );
+        console.log(zoomRef.current);
+        console.log(d3.zoomIdentity);*/
+            /*.tween("rotate-zoom", () => t => {
+                proj
+                    .rotate(rotateInterp(t))
+                    //.scale(scaleInterp(t));
+
+                //console.log(proj.scale());
+                pathRef.current = d3.geoPath().projection(proj);
+                countriesRef.current.selectAll('path').attr('d', pathRef.current);
+                globeRef.current.attr('r', proj.scale());
+            });*/
+
+        /*const transition = d3.transition()
+            .duration(1250)
+            .ease(d3.easeCubicInOut);
+
+        proj.fitExtent(
+            [[20, 20], [width - 20, height - 20]],
+            geom
+        );*/
+
+        /*pathRef.current = d3.geoPath().projection(proj);
+        countriesRef.current.transition(transition).selectAll('path').attr('d', pathRef.current);*/
+
+        /*const dur = 800;
+        const t0 = Date.now();
+        const interpRotate = d3.interpolateArray(startRotate, targetRotate);
+        const interpScale = d3.interpolateNumber(startScale, targetScale);
+        const interpTx = d3.interpolateNumber(startTranslate[0], targetTranslate[0]);
+        const interpTy = d3.interpolateNumber(startTranslate[1], targetTranslate[1]);
+
+        const timer = d3.timer(() => {
+            const t = Math.min(1, (Date.now() - t0) / dur);
+            const e = d3.easeCubicOut(t);
+            const r = interpRotate(e);
+            proj.rotate(r);
+            proj.scale(interpScale(e));
+            if (proj.translate) proj.translate([interpTx(e), interpTy(e)]);
+            pathRef.current = d3.geoPath().projection(proj);
+            countriesRef.current.selectAll('path').attr('d', pathRef.current);
+            svgRef.current.select('circle').attr('r', proj.scale());
+            if (t === 1) {
+                timer.stop();
+                if (showPanel) {
+                    setPanelData({ id: cultureId, name: state.name, countryName: state.countryName });
+                    setPanelVisible(true);
+                    pushCountryOnMapUrl(cultureId);
+                }
+            }
+        });*/
+    }
+
+    // helper to push/replace URL when a culture is selected / panel shown
+    function pushCountryOnMapUrl(cultureId) {
+        const aspectSegment = currentAspect ? `/${currentAspect}` : '';
+        const url = `/explore/country/${cultureId}/on/map${aspectSegment}`;
+        Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
+    }
+
+    function revertMapUrl() {
+        const url = currentAspect ? `/explore/map/${currentAspect}` : '/explore/map';
+        Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
+    }
+
     // quick lookup of groups by family id (not currently used but left for future use)
 
     // Build a memoized CSS string for groups (React-driven, no direct DOM writes)
@@ -202,17 +361,17 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                     'color': defaultColor,
                 },
                     {
-                    'selector': `.active-g${groupId}`,
-                    'patternName': `g${groupId}`,
-                    'color': pSBC(0.666, `#${group.color}`, defaultColor),
-                },
-                ...subGroupsByGroup[groupId].map(subGroupId => {
-                    return {
-                        'selector': `.active-sg${subGroupId}`,
-                        'patternName': `sg${groupId}`,
-                        'color': pSBC(0.333, `#${group.color}`, defaultColor),
-                    }
-                })];
+                        'selector': `.active-g${groupId}`,
+                        'patternName': `g${groupId}`,
+                        'color': pSBC(0.666, `#${group.color}`, defaultColor),
+                    },
+                    ...subGroupsByGroup[groupId].map(subGroupId => {
+                        return {
+                            'selector': `.active-sg${subGroupId}`,
+                            'patternName': `sg${groupId}`,
+                            'color': pSBC(0.333, `#${group.color}`, defaultColor),
+                        }
+                    })];
             });
 
             cartesian(stripes).forEach(combination => {
@@ -247,18 +406,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
 
     // quick lookup set of multi keys for class assignment (unused currently)
 
-    // Helper to derive families from incoming culture properties (use provided families if present,
-    // otherwise infer from genuses using subGroupToFamily map)
-    const deriveFamiliesFromProps = (props) => {
-        if (!props) return [];
-        if (Array.isArray(props.groups) && props.groups.length > 0) {
-            return props.groups;
-        }
-
-        const subGroupIds = props.subGroups || [];
-        const families = subGroupIds.map(subGroupId => subGroupToFamily.get(subGroupId)).filter(Boolean).map(group => group.id);
-        return [...new Set(families)];
-    };
+    // ...existing code...
 
     // Load geojson files directly from public storage: first low resolution, then replace with medium
     async function loadResolutions() {
@@ -313,8 +461,8 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                     return Array.from(map.values());
                 });
             }
-        /*} catch (e) {
-            console.error('Failed to load geojson resolutions', e);*/
+            /*} catch (e) {
+                console.error('Failed to load geojson resolutions', e);*/
         } finally {
             setLoading(false);
         }
@@ -339,7 +487,6 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
         Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
     }
 
-
     // Initialize SVG, projection, groups and handlers once
     useEffect(() => {
         if (!mapRef.current) return;
@@ -349,6 +496,45 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
 
         const width = d3.select("body").node().getBoundingClientRect().width;
         const height = d3.select("body").node().getBoundingClientRect().height;
+
+        const zoom = d3.zoom()
+            .scaleExtent([1, maxScaleFactor])
+            .on('start', () => { hideTooltip(); if (panelVisibleRef.current) { setPanelVisible(false); revertMapUrl(); } })
+            .on('zoom', (event) => {
+                /*scaleRef.current = event.transform.k;
+                render();*/
+                if(event.transform.k > 0.3) {
+                    console.log('k = ', event.transform.k);
+                    projectionRef.current.scale(initialScale * event.transform.k).rotate(rotateRef.current);
+                    pathRef.current = d3.geoPath().projection(projectionRef.current);
+                    countriesRef.current.selectAll('path').attr('d', pathRef.current);
+                    globeRef.current.attr('r', projectionRef.current.scale());
+                    console.log(projectionRef.current.scale());
+                } else {
+                    event.transform.k = 0.3;
+                }
+            });
+
+        /*const drag = d3.drag()
+            .on("start", (event) => {
+                dragStart = [event.x, event.y];
+                startRotation = currentRotation.slice();
+            })
+            .on("drag", (event) => {
+                const dx = event.x - dragStart[0];
+                const dy = event.y - dragStart[1];
+
+                const sensitivity = 0.25; // tweak this
+
+                currentRotation = [
+                    startRotation[0] + dx * sensitivity,
+                    startRotation[1] - dy * sensitivity,
+                    0
+                ];
+
+                render();
+            });*/
+
 
         const svg = d3.select(mapRef.current)
             .append("svg")
@@ -360,7 +546,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
         //svg.style('touch-action', 'none');
 
         const projection = d3.geoOrthographic()
-            .scale(500)
+            .scale(initialScale)
             .center([0, 0])
             .rotate([0,-30])
             .translate([width / 2, height / 2]);
@@ -368,7 +554,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
         projectionRef.current = projection;
         pathRef.current = d3.geoPath().projection(projection);
 
-        const initialScale = projection.scale();
+        rotateRef.current = projection.rotate();
 
         // svg defs: radial gradient + subtle drop shadow for spherical look
         const defs = svg.append('defs');
@@ -395,8 +581,8 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
         const sensitivity = 75;
 
         // drag to rotate; hide tooltip on interaction start
-        svg.call(d3.drag()
-            .on('start', () => hideTooltip())
+        svg.call(/*drag*/d3.drag()
+            .on('start', () => { hideTooltip(); if (panelVisibleRef.current) { setPanelVisible(false); revertMapUrl(); } })
             .on('drag', (event) => {
                 const rotate = projectionRef.current.rotate();
                 const k = sensitivity / projectionRef.current.scale();
@@ -408,21 +594,8 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                 // update existing paths
                 countriesRef.current.selectAll('path').attr('d', pathRef.current);
                 globeRef.current.attr('r', projectionRef.current.scale());
-            })
-        )
-        .call(d3.zoom()
-            .on('start', () => hideTooltip())
-            .on('zoom', (event) => {
-                if(event.transform.k > 0.3) {
-                    projectionRef.current.scale(initialScale * event.transform.k);
-                    pathRef.current = d3.geoPath().projection(projectionRef.current);
-                    countriesRef.current.selectAll('path').attr('d', pathRef.current);
-                    globeRef.current.attr('r', projectionRef.current.scale());
-                } else {
-                    event.transform.k = 0.3;
-                }
-            })
-        );
+            }))
+            .call(zoom);
 
         // cleanup on unmount
         return () => {
@@ -501,6 +674,11 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                     setActiveTerritory(Object.assign({}, data.properties || {}, culture));
                     showTooltipAt(event);
                 })
+                .on('click', function(event, data) {
+                    const id = data.properties.id;
+                    flyToCulture(id, true);
+                    event.stopPropagation();
+                })
                 .on('mousemove', function(event) {
                     moveTooltipTo(event);
                 })
@@ -576,10 +754,20 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                 {/* aspect switcher combobox */}
                 <div className="aspect-switcher">
                     <label htmlFor="aspect-select">by </label>
-                    <select id="aspect-select" aria-label="Map view" value={currentAspect} onChange={handleAspectChange} style={{padding: '6px 8px', borderRadius: 6}}>
+                    <select id="aspect-select" aria-label="Map view" value={currentAspect} onChange={handleAspectChange}>
                         <option value="">Map</option>
                         <option value="regions">Regions</option>
                         <option value="languages">Languages</option>
+                    </select>
+                </div>
+                {/* culture selector */}
+                <div style={{marginTop: '8px'}}>
+                    <label htmlFor="culture-select">Look for a territory</label>
+                    <select id="culture-select" onChange={e => { const id = Number(e.target.value); if (id) flyToCulture(id, true); }} value="">
+                        <option value="">-- select culture --</option>
+                        {states.map(s => (
+                            <option key={s.id} value={s.id}>{s.name || s.slug || `#${s.id}`}</option>
+                        ))}
                     </select>
                 </div>
             </div>
@@ -608,6 +796,17 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                         ) : null}
                     </>
                 ) : null}
+            </div>
+            {/* sliding panel */}
+            <div className={`detail-panel ${panelVisible ? 'visible' : ''}`} style={{position: 'fixed', left: 0, right: 0, bottom: 0, height: '66.666vh', transform: panelVisible ? 'translateY(0)' : 'translateY(100%)', transition: 'transform 400ms ease', zIndex: 2000, background: '#fff', boxShadow: '0 -8px 20px rgba(0,0,0,0.2)'}}>
+                <div style={{padding: '1em'}}>
+                    {panelData ? (
+                        <div>
+                            <h2>{panelData.name}</h2>
+                            <p>{panelData.countryName}</p>
+                        </div>
+                    ) : (<div style={{padding: '1em'}}>Loading...</div>)}
+                </div>
             </div>
         </>
     );
