@@ -1,7 +1,8 @@
-import React, { useRef, useEffect, useMemo } from "react";
+import React, { useRef, useEffect, useMemo, useState } from "react";
 import * as d3 from "d3";
 
-export default function Globe({ geoData, width = 800, height = 600 }) {
+export default function Globe({ geoData }) {
+    const containerRef = useRef();
     const svgRef = useRef();
 
     // camera state (do NOT use React state here)
@@ -10,6 +11,8 @@ export default function Globe({ geoData, width = 800, height = 600 }) {
 
     // expose focus function to React UI
     const focusRef = useRef(null);
+
+    const [progress, setProgress] = useState(0); // 0 = full, 1 = compact
 
     // build country list once
     const countries = useMemo(() => {
@@ -28,7 +31,10 @@ export default function Globe({ geoData, width = 800, height = 600 }) {
         const svg = d3.select(svgRef.current);
         svg.selectAll("*").remove();
 
-        const baseScale = Math.min(width, height) / 2.2;
+        let width = containerRef.current.clientWidth;
+        let height = containerRef.current.clientHeight;
+
+        let baseScale = Math.min(width, height) / 2.2;
 
         const projection = d3.geoOrthographic()
             .translate([width / 2, height / 2])
@@ -37,19 +43,41 @@ export default function Globe({ geoData, width = 800, height = 600 }) {
 
         const path = d3.geoPath(projection);
 
+        const background = svg.append("circle").attr("fill", "white");
+        const g = svg.append("g");
+
+        const graticule = d3.geoGraticule();
+        const graticulePath = g.append("path")
+            .datum(graticule())
+            .attr("fill", "none")
+            .attr("stroke", "#999")
+            .attr("stroke-opacity", 0.5)
+            .attr("stroke-width", 0.5);
+
         function render() {
+            width = containerRef.current.clientWidth;
+            height = containerRef.current.clientHeight;
+            baseScale = Math.min(width, height) / 2.2;
+
             projection
+                .translate([width / 2, height / 2])
                 .rotate(rotationRef.current)
                 .scale(baseScale * scaleRef.current);
             console.log(rotationRef.current, scaleRef.current);
+
+            background
+                .attr("cx", width / 2)
+                .attr("cy", height / 2)
+                .attr("r", baseScale * scaleRef.current);
 
             svg.selectAll("path").attr("d", path);
         }
 
         // Draw countries
-        svg.selectAll("path")
+        svg.selectAll("path.territory")
             .data(geoData)
             .join("path")
+            .attr("class", "territory")
             .attr("fill", "#69b3a2")
             .attr("stroke", "#333")
             .on("click", (event, d) => focusCountry(d));
@@ -208,9 +236,13 @@ export default function Globe({ geoData, width = 800, height = 600 }) {
         // expose to React
         focusRef.current = focusCountry;
 
+        const resizeObserver = new ResizeObserver(() => render());
+        resizeObserver.observe(containerRef.current);
+
         render();
 
-    }, [geoData, width, height]);
+        return () => resizeObserver.disconnect();
+    }, [geoData]);
 
     // React handler for dropdown
     function handleSelect(e) {
@@ -222,6 +254,36 @@ export default function Globe({ geoData, width = 800, height = 600 }) {
     }
 
     return (
+        <div style={{ width: "100%", height: "100vh", display: "flex", flexDirection: "column" }}>
+            <div
+                ref={containerRef}
+                style={{
+                    width: "100%",
+                    height: `${100 - progress * 66}vh`,
+                    position: "relative"
+                }}
+            >
+                <select
+                    onChange={handleSelect}
+                    defaultValue=""
+                    style={{ position: "absolute", top: 10, left: 10, zIndex: 1 }}
+                >
+                    <option value="" disabled>Select a country...</option>
+                    {countries.map(c => (
+                        <option key={c.name} value={c.name}>{c.name}</option>
+                    ))}
+                </select>
+
+                <svg ref={svgRef} style={{ width: "100%", height: "100%" }} />
+            </div>
+
+            <div style={{ flex: 1, background: "#f5f5f5" }}>
+                {/* Placeholder for country details */}
+            </div>
+        </div>
+    );
+
+    return (
         <div>
             <select onChange={handleSelect} defaultValue="">
                 <option value="" disabled>Select a country...</option>
@@ -230,7 +292,7 @@ export default function Globe({ geoData, width = 800, height = 600 }) {
                 ))}
             </select>
 
-            <svg ref={svgRef} width={width} height={height} />
+            <svg ref={svgRef} style={{ width: "100%", height: "100%" }} />
         </div>
     );
 }
