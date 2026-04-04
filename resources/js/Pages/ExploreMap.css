@@ -33,6 +33,20 @@ html, body {
     font-family: caudex,serif;
     font-size: 18px;
 }
+.title select {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid black;
+}
+.title select::picker-icon {
+    color: #999999;
+    transition: 0.4s rotate;
+}
+.title ::picker(select) {
+    appearance: base-select;
+    background: transparent;
+    border: none;
+}
 
 
 .map {

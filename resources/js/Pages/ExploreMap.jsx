@@ -5,6 +5,7 @@ import * as d3 from "d3";
 import * as turf from "@turf/rewind";
 import pSBC from 'shade-blend-color';
 import './ExploreMap.css';
+import Globe from "@/Components/Globe";
 
 export default function ExploreMap({ groups, cultures = [], states: initialStates = [], aspect = '' }) {
     const mapRef = useRef(null);
@@ -29,6 +30,8 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
     const panelVisibleRef = useRef(panelVisible);
     useEffect(() => { panelVisibleRef.current = panelVisible; }, [panelVisible]);
     //const [multiGroups, setMultiGroups] = useState([]);
+
+    const [geoData, setGeoData] = useState(null);
 
     const [loading, setLoading] = useState(false);
 
@@ -808,6 +811,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                     ) : (<div style={{padding: '1em'}}>Loading...</div>)}
                 </div>
             </div>
+            <Globe geoData={[...states.map(state => { return { type: 'Feature', id: state.id, name: state.name, geometry: turf.rewind(state.geometry.land, { reverse: true }) };}).values()]} width={800} height={800}></Globe>
         </>
     );
 }
