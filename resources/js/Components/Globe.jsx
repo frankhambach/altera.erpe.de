@@ -104,15 +104,45 @@ export default function Globe({ geoData, width = 800, height = 600 }) {
         }
 
         let v0, r0;
+        let velocity = [0, 0];
+        let inertiaFrame = null;
+
+        function stopInertia() {
+            if (inertiaFrame) {
+                cancelAnimationFrame(inertiaFrame);
+            }
+        }
+
+        function startInertia() {
+            function step() {
+                velocity[0] *= 0.6;
+                velocity[1] *= 0.6;
+
+                if (Math.abs(velocity[0]) < 0.01 && Math.abs(velocity[1]) < 0.01) {
+                    return;
+                }
+
+                rotationRef.current = [
+                    rotationRef.current[0] + velocity[0],
+                    rotationRef.current[1] + velocity[1],
+                    0
+                ];
+
+                render();
+                inertiaFrame = requestAnimationFrame(step);
+            }
+
+            inertiaFrame = requestAnimationFrame(step);
+        }
 
         const drag = d3.drag()
             .on("start", (event) => {
-                console.log("start drag");
+                stopInertia();
                 v0 = projectToSphere(event.x, event.y);
                 r0 = rotationRef.current.slice();
+                velocity = [0, 0];
             })
             .on("drag", (event) => {
-                console.log("drag");
                 const v1 = projectToSphere(event.x, event.y);
                 const delta = rotationFromVectors(v0, v1);
 
@@ -121,10 +151,11 @@ export default function Globe({ geoData, width = 800, height = 600 }) {
                     r0[1] + delta[1],
                     0
                 ];
-                console.log(rotationRef.current);
 
+                velocity = [delta[0], delta[1]];
                 render();
-            });
+            })
+            .on("end", () => startInertia());
 
         svg.call(drag).call(zoom);
 
