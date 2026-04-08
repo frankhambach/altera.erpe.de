@@ -1,7 +1,9 @@
 import React, { useRef, useEffect, useMemo, useState } from "react";
 import * as d3 from "d3";
 
-export default function Globe({ geoData }) {
+export default function Globe({ groups }) {
+    const [territories, setTerritories] = useState(null);
+
     const containerRef = useRef();
     const svgRef = useRef();
 
@@ -12,38 +14,70 @@ export default function Globe({ geoData }) {
     // expose focus function to React UI
     const focusRef = useRef(null);
 
-    const [progress, setProgress] = useState(0); // 0 = full, 1 = compact
+    const [containerHeight, setContainerHeight] = useState(100);
 
     // build country list once
     const countries = useMemo(() => {
-        if (!geoData) return [];
-        return geoData
+        if (!territories) return [];
+        return territories
             .map(f => ({
-                name: f.name,
+                name: f.properties.name,
                 feature: f,
             }))
             .sort((a, b) => a.name.localeCompare(b.name));
-    }, [geoData]);
+    }, [territories]);
 
     useEffect(() => {
-        if (!geoData) return;
+        const baseUrl = '/storage/geojson/';
+        const lowResolutionUrl = baseUrl + 'territories.d3.low.geojson';
+        const mediumResolutionUrl = baseUrl + 'territories.d3.medium.geojson';
+        let isCancelled = false;
+
+        // Load low-res first
+        fetch(lowResolutionUrl)
+            .then(response => response.json())
+            .then(data => {
+                if (!isCancelled) {
+                    setTerritories(data.features)
+                };
+            });
+
+        // Then load high-res
+        fetch(mediumResolutionUrl)
+            .then(response => response.json())
+            .then(data => {
+                if (!isCancelled) {
+                    setTerritories(data.features);
+                }
+            });
+
+        return () => { isCancelled = true; };
+    }, []);
+
+    useEffect(() => {
+        if (!territories) return;
 
         const svg = d3.select(svgRef.current);
         svg.selectAll("*").remove();
 
-        let width = containerRef.current.clientWidth;
-        let height = containerRef.current.clientHeight;
+        function getInitialProjection() {
+            const width = containerRef.current.clientWidth;
+            const height = containerRef.current.clientHeight;
+            return d3.geoOrthographic()
+                .translate([width / 2, height / 2])
+                .scale(getBaseScale(width, height))
+                .clipAngle(90);
+        }
 
-        let baseScale = Math.min(width, height) / 2.2;
+        function getBaseScale(width, height) {
+            return Math.min(width, height) / 2.2;
+        }
 
-        const projection = d3.geoOrthographic()
-            .translate([width / 2, height / 2])
-            .scale(baseScale)
-            .clipAngle(90);
+        const projection = getInitialProjection();
 
         const path = d3.geoPath(projection);
 
-        const background = svg.append("circle").attr("fill", "white");
+        svg.append("circle").attr("fill", "white");
         const g = svg.append("g");
 
         const graticule = d3.geoGraticule();
@@ -54,33 +88,112 @@ export default function Globe({ geoData }) {
             .attr("stroke-opacity", 0.5)
             .attr("stroke-width", 0.5);
 
+        // Sort features by area (priority)
+        const featuresSorted = [...territories].sort(
+            (a, b) => d3.geoArea(b) - d3.geoArea(a)
+        );
+
+        function overlaps(a, b) {
+            return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+        }
+
         function render() {
-            width = containerRef.current.clientWidth;
-            height = containerRef.current.clientHeight;
-            baseScale = Math.min(width, height) / 2.2;
+            const width = containerRef.current.clientWidth;
+            const height = containerRef.current.clientHeight;
+            const baseScale = Math.min(width, height) / 2.2;
+            console.log('render');
+
+            svg.selectAll("circle")
+            //background
+                .attr("cx", width / 2)
+                .attr("cy", height / 2)
+                .attr("r", baseScale * scaleRef.current);
 
             projection
                 .translate([width / 2, height / 2])
                 .rotate(rotationRef.current)
                 .scale(baseScale * scaleRef.current);
-            console.log(rotationRef.current, scaleRef.current);
-
-            background
-                .attr("cx", width / 2)
-                .attr("cy", height / 2)
-                .attr("r", baseScale * scaleRef.current);
 
             svg.selectAll("path").attr("d", path);
+
+            // --- LABELS ---
+            const placed = [];
+
+            labelLayer.selectAll("text")
+                .each(function(d) {
+                    const el = d3.select(this);
+
+                    const centroidGeo = d3.geoCentroid(d);
+
+                    const visible =
+                        d3.geoDistance(centroidGeo, [
+                            -rotationRef.current[0],
+                            -rotationRef.current[1]
+                        ]) < Math.PI / 2.5;
+
+                    if (!visible) {
+                        el.style("opacity", 0);
+                        return;
+                    }
+
+                    const [x, y] = projection(centroidGeo) || [];
+                    if (!x || !y) {
+                        el.style("opacity", 0);
+                        return;
+                    }
+
+                    const [[x0, y0], [x1, y1]] = path.bounds(d);
+                    const area = (x1 - x0) * (y1 - y0);
+
+                    /*if (area < 100) {
+                        el.style("opacity", 0);
+                        return;
+                    }*/
+
+                    const fontSize = Math.max(12, Math.min(20, area / 1000));
+
+                    const labelHeight = fontSize;
+                    const labelWidth = el.text().length * fontSize;
+                    const labelBoundingBox = {
+                        x1: x - labelWidth / 2,
+                        x2: x + labelWidth / 2,
+                        y1: y - labelHeight / 2,
+                        y2: y + labelHeight / 2,
+                    };
+                    const tooClose = placed.some(p => overlaps(labelBoundingBox, p));
+
+                    if (tooClose) {
+                        el.style("opacity", 0);
+                        return;
+                    }
+
+                    el
+                        .attr("x", x)
+                        .attr("y", y)
+                        .attr("font-size", fontSize)
+                        .style("opacity", 1);
+
+                    placed.push(labelBoundingBox);
+                });
         }
 
         // Draw countries
         svg.selectAll("path.territory")
-            .data(geoData)
+            .data(territories)
             .join("path")
             .attr("class", "territory")
             .attr("fill", "#69b3a2")
             .attr("stroke", "#333")
             .on("click", (event, d) => focusCountry(d));
+
+        // LABEL INIT
+        const labelLayer = svg.append("g");
+        labelLayer.selectAll("text")
+            .data(featuresSorted, d => d.properties.id)
+            .join("text")
+            .style("pointer-events", "none")
+            //.style("opacity", 0)
+            .text(d => d.properties.name);
 
         // Zoom
         const zoom = d3.zoom()
@@ -94,7 +207,9 @@ export default function Globe({ geoData }) {
 
         // --- Trackball helpers ---
         function projectToSphere(x, y) {
-            const r = baseScale * scaleRef.current;
+            const width = containerRef.current.clientWidth;
+            const height = containerRef.current.clientHeight;
+            const r = getBaseScale(width, height) * scaleRef.current;
             //const r = Math.min(width, height) / 2;
             const nx = (x - width / 2) / r;
             const ny = (y - height / 2) / r;
@@ -131,7 +246,7 @@ export default function Globe({ geoData }) {
             ];
         }
 
-        let v0, r0;
+        let v0, vp, r0;
         let velocity = [0, 0];
         let inertiaFrame = null;
 
@@ -167,6 +282,7 @@ export default function Globe({ geoData }) {
             .on("start", (event) => {
                 stopInertia();
                 v0 = projectToSphere(event.x, event.y);
+                vp = v0;
                 r0 = rotationRef.current.slice();
                 velocity = [0, 0];
             })
@@ -180,15 +296,25 @@ export default function Globe({ geoData }) {
                     0
                 ];
 
-                velocity = [delta[0], delta[1]];
+                const deltap = rotationFromVectors(vp, v1);
+                vp = v1;
+                velocity = [deltap[0], deltap[1]];
                 render();
             })
             .on("end", () => startInertia());
 
         svg.call(drag).call(zoom);
 
+        let isAnimating = false;
+
         // --- Focus logic (shared by click + dropdown) ---
         function focusCountry(feature) {
+            stopInertia();
+
+            const width = containerRef.current.clientWidth;
+            const height = containerRef.current.clientHeight;
+            const targetHeight = height / containerHeight * 34;
+
             // --- Compute target rotation first ---
             const centroid = d3.geoCentroid(feature.geometry);
             const targetRotation = [-centroid[0], -centroid[1], 0];
@@ -197,7 +323,7 @@ export default function Globe({ geoData }) {
             // --- Use a TEMPORARY projection to compute bounds correctly ---
             const tempProjection = d3.geoOrthographic()
                 .rotate(targetRotation)
-                .scale(baseScale/* * scaleRef.current*/);
+                .scale(getBaseScale(width, targetHeight) /* * scaleRef.current*/);
 
             const tempPath = d3.geoPath(tempProjection);
 
@@ -206,43 +332,58 @@ export default function Globe({ geoData }) {
             const dx = x1 - x0;
             const dy = y1 - y0;
 
-            const targetK = Math.max(1, Math.min(8, Math.min(width / dx, height / dy) * 0.8));// / baseScale;
+            const targetK = Math.max(1, Math.min(8, Math.min(width / dx, targetHeight / dy) * 0.8));// / baseScale;
 
             const startRotation = rotationRef.current;
             const rotateInterp = d3.interpolate(startRotation, targetRotation);
             const kInterp = d3.interpolate(scaleRef.current, targetK);
+            const heightInterp = d3.interpolate(containerHeight, 34);
 
-            svg.transition()
-                .duration(12500)
-                .ease(d3.easeCubicInOut)
-                .call(
-                    zoom.transform,
-                    d3.zoomIdentity.scale(targetK)
-                )
-                .tween("camera", () => (t) => {
-                    console.log(t);
-                    rotationRef.current = rotateInterp(t);
-                    scaleRef.current = kInterp(t);
-                    render();
-                });
+            const duration = 1250;
+            const start = performance.now();
 
-            // keep zoom state in sync
-            //svg.call(zoom.transform, d3.zoomIdentity.scale(targetK));
-            /*svg.transition()
-                .duration(1250)
-                .call(zoom.transform, d3.zoomIdentity.scale(targetK));*/
+            let numFrames = 0;
+
+            function animate(now) {
+                const t = Math.min(1, (now - start) / duration);
+                ++numFrames;
+
+                rotationRef.current = rotateInterp(t);
+                scaleRef.current = kInterp(t);
+
+                containerRef.current.style.height = `${heightInterp(t)}vh`;
+
+                render();
+
+                if (t === 1) {
+                    svg.call(
+                        zoom.transform,
+                        d3.zoomIdentity.scale(scaleRef.current)
+                    );
+                    setContainerHeight(34);
+                    console.log('number of frames', ++numFrames);
+                    isAnimating = false;
+                }
+
+                if (t < 1) {
+                    requestAnimationFrame(animate);
+                }
+            }
+
+            isAnimating = true;
+            requestAnimationFrame(animate);
         }
 
         // expose to React
         focusRef.current = focusCountry;
 
-        const resizeObserver = new ResizeObserver(() => render());
+        const resizeObserver = new ResizeObserver(() => { if (!isAnimating) { render(); } });
         resizeObserver.observe(containerRef.current);
 
         render();
 
         return () => resizeObserver.disconnect();
-    }, [geoData]);
+    }, [territories, containerHeight]);
 
     // React handler for dropdown
     function handleSelect(e) {
@@ -253,14 +394,16 @@ export default function Globe({ geoData }) {
         }
     }
 
+    // height: `${100 - progress * 66}vh`,
     return (
         <div style={{ width: "100%", height: "100vh", display: "flex", flexDirection: "column" }}>
             <div
                 ref={containerRef}
                 style={{
                     width: "100%",
-                    height: `${100 - progress * 66}vh`,
-                    position: "relative"
+                    height: `${containerHeight}vh`,
+                    position: "relative",
+                    flexShrink: 0,
                 }}
             >
                 <select
@@ -278,21 +421,24 @@ export default function Globe({ geoData }) {
             </div>
 
             <div style={{ flex: 1, background: "#f5f5f5" }}>
-                {/* Placeholder for country details */}
+                <p style={{ margin: "0 auto", padding: "2rem", width: "500px" }}>
+                    Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nunc eget commodo elit, id vulputate nulla. Maecenas sed massa ultrices nulla tempor scelerisque sit amet eget ipsum. Vestibulum vel mauris a velit finibus lobortis vel quis ipsum. Donec consectetur sapien est, ut aliquam mi pretium vitae. Nam ornare turpis eu velit eleifend bibendum. Donec congue pretium sem hendrerit malesuada. Ut ut lectus aliquet diam ultrices mollis. Fusce ac accumsan dui, eu lacinia velit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis posuere sapien, eu ullamcorper elit semper sit amet. In id viverra tellus. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Cras finibus, justo ac aliquam mattis, nibh erat ullamcorper lectus, ac auctor lorem odio ut lacus. Suspendisse euismod ex a nisl volutpat congue.
+
+                    Nulla congue odio et nulla luctus, eget posuere lorem tempus. In mollis, nibh at sollicitudin suscipit, leo dolor maximus purus, vitae ornare nunc tortor aliquet nisl. Proin id rutrum turpis, sed rhoncus metus. Curabitur sed metus eros. Ut mattis eleifend lectus id dignissim. Aliquam erat volutpat. Aliquam in elit nulla. Donec accumsan ante magna, ut iaculis leo congue nec. Proin convallis massa id ex porttitor varius.
+
+                    Maecenas rhoncus dictum varius. Pellentesque nec neque eget massa porttitor mollis sit amet quis dui. Nulla vitae sapien id dolor mattis bibendum. Vivamus nec porta ante, eu vestibulum eros. Fusce sagittis dictum nibh in malesuada. Mauris non odio quis erat facilisis fringilla sit amet eu odio. Pellentesque at tempus massa. Phasellus quis turpis nisl. Aenean luctus egestas efficitur. Duis congue massa quis tellus congue egestas.
+
+                    Aenean quis finibus nisi. Vivamus posuere accumsan orci, sit amet posuere urna cursus at. Fusce a quam ipsum. Proin id neque ipsum. Aenean nec auctor massa. Nam vel mi non turpis consequat molestie. Pellentesque fringilla purus vel libero laoreet ullamcorper. Etiam aliquet viverra semper. Nullam non sagittis est. Integer luctus eros quis tristique ornare. Suspendisse ullamcorper leo non mattis rhoncus. Etiam posuere at turpis sit amet efficitur.
+
+                    Proin nec dui neque. Mauris finibus malesuada ipsum, quis facilisis sem laoreet quis. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Donec at nulla tellus. Vestibulum cursus rhoncus feugiat. Donec vel dui vel urna sagittis convallis. Nulla facilisi. Etiam rutrum urna eget eros rhoncus, at pellentesque metus malesuada. In nibh leo, efficitur sed accumsan id, varius at turpis. Fusce gravida vehicula enim, vel rhoncus ligula faucibus ac. Aenean lacus dolor, fermentum et diam sit amet, ullamcorper lobortis nibh.
+
+                    Maecenas porttitor arcu vel augue venenatis condimentum. Aliquam vel sem in est vehicula hendrerit tincidunt sit amet mauris. Suspendisse maximus leo sit amet lorem aliquet, ac viverra tellus luctus. In hac habitasse platea dictumst. Mauris iaculis augue convallis ultrices viverra. Praesent vitae sagittis felis. Pellentesque porta molestie odio tempus hendrerit. Nulla dictum, sem vitae rhoncus commodo, metus massa congue nunc, ornare pulvinar nunc diam id felis. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Suspendisse bibendum mauris elit, sed efficitur nibh pretium ut. Praesent non purus quis tellus eleifend venenatis. Phasellus condimentum, nisl ut ornare tincidunt, erat felis condimentum turpis, ut porta augue tortor fermentum dui. Praesent vehicula, lacus at accumsan iaculis, eros orci porta odio, quis vehicula odio justo vulputate nisi. Cras pellentesque dolor ac mauris varius, in rhoncus urna tincidunt.
+
+                    Cras nulla turpis, iaculis quis malesuada ac, interdum ac neque. Maecenas commodo porta rutrum. Duis ut lectus laoreet justo accumsan fringilla tempus quis lorem. Suspendisse euismod orci in libero semper vehicula. Curabitur nec dui vitae magna tincidunt tristique non tincidunt nisl. Vivamus eu lectus vulputate, commodo quam at, fermentum magna. Morbi non sapien non libero dapibus egestas eget at ex. Cras ac efficitur orci. Suspendisse sem turpis, pharetra eget rhoncus in, accumsan et orci. Suspendisse lobortis nulla et dui efficitur, vitae blandit ex congue.
+
+                    Vivamus lobortis velit nec velit rhoncus, non porttitor sapien pharetra. Ut mi mi, sodales sit amet urna ut, eleifend maximus sem. Nulla dignissim vel dui in porta. Aenean malesuada diam at consequat feugiat. Nulla vel justo fringilla nulla tempus tincidunt. In placerat nibh elit, ut finibus magna ultricies sed. Ut enim lectus, lacinia vitae velit nec, condimentum aliquet ex. Aliquam viverra, purus vitae placerat viverra, mauris est tempor dolor, at accumsan leo lorem sed magna. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Pellentesque in lorem quam. Sed nibh massa, cursus at sapien sit amet, fermentum feugiat tellus.
+                </p>
             </div>
-        </div>
-    );
-
-    return (
-        <div>
-            <select onChange={handleSelect} defaultValue="">
-                <option value="" disabled>Select a country...</option>
-                {countries.map(c => (
-                    <option key={c.name} value={c.name}>{c.name}</option>
-                ))}
-            </select>
-
-            <svg ref={svgRef} style={{ width: "100%", height: "100%" }} />
         </div>
     );
 }

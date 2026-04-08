@@ -723,6 +723,8 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
     // before return, compute tooltip families derived from activeTerritory
     const tooltipFamilies = new Set(activeTerritory ? (Array.isArray(activeTerritory.groups) && activeTerritory.groups.length ? activeTerritory.groups : (activeTerritory.subGroups || []).map(g =>  subGroupToFamily.get(g)).filter(Boolean)) : []);
 
+    const geoDataForGlobe = React.useMemo(() => [...states.map(state => { return { type: 'Feature', id: state.id, name: state.name, geometry: turf.rewind(state.geometry.land, { reverse: true }) };}).values()], [states]);
+
     return (
         <>
             <Head>
@@ -811,7 +813,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                     ) : (<div style={{padding: '1em'}}>Loading...</div>)}
                 </div>
             </div>
-            <Globe geoData={[...states.map(state => { return { type: 'Feature', id: state.id, name: state.name, geometry: turf.rewind(state.geometry.land, { reverse: true }) };}).values()]} width={800} height={800}></Globe>
+            <Globe></Globe>
         </>
     );
 }
