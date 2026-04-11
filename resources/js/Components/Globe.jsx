@@ -1,11 +1,20 @@
-import React, { useRef, useEffect, useMemo, useState } from "react";
+import React, {useEffect, useMemo, useRef, useState} from "react";
 import * as d3 from "d3";
+import Tooltip from "@/Components/Tooltip";
+import {Inertia} from "@inertiajs/inertia";
 
-export default function Globe({ groups }) {
+export default function Globe({ aspect, cultures, groups }) {
+    const [currentAspect, setCurrentAspect] = React.useState(aspect || '');
+
+    // sync whenever the server-provided aspect changes (Inertia visit may update props)
+    useEffect(() => setCurrentAspect(aspect || ''), [aspect]);
+
     const [territories, setTerritories] = useState(null);
+    const [hoveredId, setHoveredId] = useState(null);
 
     const containerRef = useRef();
     const svgRef = useRef();
+    const tooltipRef = useRef();
 
     // camera state (do NOT use React state here)
     const rotationRef = useRef([0, 0, 0]);
@@ -15,6 +24,15 @@ export default function Globe({ groups }) {
     const focusRef = useRef(null);
 
     const [containerHeight, setContainerHeight] = useState(100);
+
+    const territoriesById = useMemo(() => new Map(territories?.map(territory => [territory.properties.id, territory])), [territories]);
+    const culturesById = useMemo(() => new Map(cultures.map(culture => [culture.id, culture])), [cultures]);
+    const groupsById = useMemo(() => new Map(groups.map(group => [group.id, group])), [groups]);
+    const groupIdsBySubGroupId = useMemo(() => new Map(groups.flatMap(group => group.subGroups.map(subGroup => [subGroup.id, group.id]))), [groups]);
+
+    const hoveredTerritory = useMemo(() => territoriesById.get(hoveredId)?.properties, [hoveredId, territoriesById]);
+    const hoveredCulture = useMemo(() => culturesById.get(hoveredId), [hoveredId, culturesById]);
+    const hoveredGroups = useMemo(() => getGroupIds(hoveredCulture).map(groupId => groupsById.get(groupId)), [hoveredCulture, groupsById]);
 
     // build country list once
     const countries = useMemo(() => {
@@ -54,11 +72,19 @@ export default function Globe({ groups }) {
         return () => { isCancelled = true; };
     }, []);
 
+    function getGroupIds(culture) {
+        if (!culture) {
+            return [];
+        }
+
+        return culture.groups ? culture.groups : culture.subGroups.map(id => groupIdsBySubGroupId.get(id)).filter(Boolean);
+    }
+
     useEffect(() => {
         if (!territories) return;
 
         const svg = d3.select(svgRef.current);
-        svg.selectAll("*").remove();
+        //svg.selectAll("*").remove();
 
         function getInitialProjection() {
             const width = containerRef.current.clientWidth;
@@ -77,16 +103,20 @@ export default function Globe({ groups }) {
 
         const path = d3.geoPath(projection);
 
-        svg.append("circle").attr("fill", "white");
-        const g = svg.append("g");
+        if (!svg.select('circle').node()) {
+            svg.append('circle').attr('fill', 'white');
+        }
 
-        const graticule = d3.geoGraticule();
-        const graticulePath = g.append("path")
-            .datum(graticule())
-            .attr("fill", "none")
-            .attr("stroke", "#999")
-            .attr("stroke-opacity", 0.5)
-            .attr("stroke-width", 0.5);
+        if (!svg.select('.graticules').node()) {
+            const graticuleLayer = svg.append("g").attr('class', 'graticules');
+            const graticule = d3.geoGraticule();
+            const graticulePath = graticuleLayer.append("path")
+                .datum(graticule())
+                .attr("fill", "none")
+                .attr("stroke", "#999")
+                .attr("stroke-opacity", 0.5)
+                .attr("stroke-width", 0.5);
+        }
 
         // Sort features by area (priority)
         const featuresSorted = [...territories].sort(
@@ -177,23 +207,194 @@ export default function Globe({ groups }) {
                 });
         }
 
+        let tooltipTimeout = null;
+        let tooltipAnimationFrame = null;
+
         // Draw countries
+        function moveTooltip(tooltip, event) {
+            if (tooltipAnimationFrame) {
+                cancelAnimationFrame(tooltipAnimationFrame);
+            }
+
+            tooltipAnimationFrame = requestAnimationFrame(() => {
+                const padding = 8;
+                const tooltipRectangle = tooltip.getBoundingClientRect();
+                const viewportWidth = window.innerWidth;
+                const viewportHeight = window.innerHeight;
+                let left = event.pageX - tooltipRectangle.width / 2;
+                let top = event.pageY + 30;
+
+                if (left + tooltipRectangle.width + padding > viewportWidth) {
+                    left = viewportWidth - tooltipRectangle.width - padding;
+                }
+
+                if (left < padding) {
+                    left = padding;
+                }
+                if (top + tooltipRectangle.height + padding > viewportHeight) {
+                    top = viewportHeight - tooltipRectangle.height - padding;
+                }
+
+                if (top < padding) {
+                    top = padding;
+                }
+
+                tooltip.style.left = left + 'px';
+                tooltip.style.top = top + 'px';
+                tooltipAnimationFrame = null;
+            });
+        }
+
+        function showTooltipAt(event) {
+            const tooltip = tooltipRef.current;
+            if (!tooltip) {
+                return;
+            }
+
+            // clear any pending hide timeout
+            if (tooltipTimeout) {
+                clearTimeout(tooltipTimeout);
+                tooltipTimeout = null;
+            }
+
+            tooltip.style.visibility = 'visible';
+            tooltip.style.opacity = '1';
+            tooltip.setAttribute('aria-hidden', 'false');
+            console.log('show tooltip');
+
+            moveTooltip(tooltip, event);
+        }
+
+        // move tooltip to follow pointer (throttled)
+        function moveTooltipTo(event) {
+            const tooltip = tooltipRef.current;
+            if (!tooltip || tooltip.style.visibility === 'hidden') {
+                return;
+            }
+
+            moveTooltip(tooltip, event);
+        }
+
+        function hideTooltip() {
+            const tooltip = tooltipRef.current;
+            if (!tooltip) {
+                return;
+            }
+
+            // fade out using opacity; after transition, hide visibility
+            tooltip.style.opacity = '0';
+            tooltip.setAttribute('aria-hidden', 'true');
+            if (tooltipTimeout) {
+                clearTimeout(tooltipTimeout);
+            }
+
+            tooltipTimeout = setTimeout(() => {
+                if (tooltip)
+                {
+                    tooltip.style.visibility = 'hidden';
+                }
+
+                tooltipTimeout = null;
+            }, 220); // slightly longer than CSS transition
+
+            containerRef.current.className = '';
+            setHoveredId(null);
+            if (tooltipAnimationFrame) {
+                cancelAnimationFrame(tooltipAnimationFrame);
+                tooltipAnimationFrame = null;
+            }
+        }
+
         svg.selectAll("path.territory")
-            .data(territories)
-            .join("path")
-            .attr("class", "territory")
-            .attr("fill", "#69b3a2")
-            .attr("stroke", "#333")
-            .on("click", (event, d) => focusCountry(d));
+            .data(territories, data => data.properties.id)
+            .join(
+                enter => enter.append('path')
+                    .attr('class', data => {
+                        const id = data.properties.id;
+                        const culture = culturesById.get(id);
+                        if (!culture) {
+                            return 'territory';
+                        }
+
+                        const subGroupIds = culture.subGroups;
+                        const groupIds = getGroupIds(culture);
+
+                        const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
+                        const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
+                        return `territory ${groupClasses} ${subGroupClasses}`;
+                    })
+                    .attr('d', path)
+                    //.style('opacity', 1)
+                    .on('mouseover', function(event, data) {
+                        const id = data.properties.id;
+                        const culture = culturesById.get(id);
+                        if (culture) {
+                            const subGroupIds = culture.subGroups;
+                            const groupIds = getGroupIds(culture);
+
+                            containerRef.current.className = `${groupIds.map(groupId => `active-g${groupId}`).join(' ')} ${subGroupIds.map(subGroupId => `active-sg${subGroupId}`).join(' ')}`;
+                            //setActiveGroups(groupIds);
+                            //setActiveSubGroups(subGroupIds);
+                        }
+
+                        setHoveredId(id);
+                        // merge: let culture metadata override any stale geometry-derived properties
+                        //setActiveTerritory(Object.assign({}, data.properties || {}, culture));
+                        showTooltipAt(event);
+                    })
+                    .on('click', function(event, data) {
+                        const id = data.properties.id;
+                        focusCountry(data);
+                        event.stopPropagation();
+                    })
+                    .on('mousemove', function(event) {
+                        moveTooltipTo(event);
+                    })
+                    .on('mouseout', function() {
+                        hideTooltip();
+                    })
+                ,
+                // UPDATE
+                update => update.attr('d', path).attr('class', data => {
+                        const id = data.properties.id;
+                        const culture = culturesById.get(id);
+                        if (!culture) {
+                            return 'territory';
+                        }
+
+                        const subGroupIds = culture.subGroups;
+                        const groupIds = getGroupIds(culture);
+
+                        const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
+                        const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
+                        return `territory ${groupClasses} ${subGroupClasses}`;
+                    }
+                ),
+                // EXIT
+                exit => exit.remove());
 
         // LABEL INIT
-        const labelLayer = svg.append("g");
+        const labelLayer = svg.select('.labels').node() ? svg.select('.labels') : svg.append('g').attr('class', 'labels');
         labelLayer.selectAll("text")
             .data(featuresSorted, d => d.properties.id)
             .join("text")
             .style("pointer-events", "none")
             //.style("opacity", 0)
-            .text(d => d.properties.name);
+            .text(data => data.properties.name)
+            .attr('class', data => {
+                const id = data.properties.id;
+                const culture = culturesById.get(id);
+                if (!culture) {
+                    return 'territory';
+                }
+
+                const subGroupIds = culture.subGroups;
+                const groupIds = getGroupIds(culture);
+
+                const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
+                const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
+                return `label ${groupClasses} ${subGroupClasses}`;
+            });
 
         // Zoom
         const zoom = d3.zoom()
@@ -383,7 +584,27 @@ export default function Globe({ groups }) {
         render();
 
         return () => resizeObserver.disconnect();
-    }, [territories, containerHeight]);
+    }, [territories, containerHeight, culturesById, groupIdsBySubGroupId]);
+
+    // Hide tooltip when clicking/tapping outside the map. Clicking on a path stops propagation so won't hide.
+    useEffect(() => {
+        function onDocClick(e) {
+            if (containerRef.current && !containerRef.current.contains(e.target)) {
+                hideTooltip();
+            }
+        }
+
+        document.addEventListener('click', onDocClick);
+        return () => document.removeEventListener('click', onDocClick);
+    }, []);
+
+    function handleAspectChange(event) {
+        const next = event.target.value || '';
+        setCurrentAspect(next);
+        const url = next ? `/explore/map/${next}` : '/explore/map';
+        // Use Inertia to visit the new URL without full page reload and preserve component state
+        Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
+    }
 
     // React handler for dropdown
     function handleSelect(e) {
@@ -396,7 +617,7 @@ export default function Globe({ groups }) {
 
     // height: `${100 - progress * 66}vh`,
     return (
-        <div style={{ width: "100%", height: "100vh", display: "flex", flexDirection: "column" }}>
+        <div style={{width: "100%", height: "100vh", display: "flex", flexDirection: "column"}}>
             <div
                 ref={containerRef}
                 style={{
@@ -406,10 +627,32 @@ export default function Globe({ groups }) {
                     flexShrink: 0,
                 }}
             >
+                <div className="title">
+                    <h1>Explore<br /><em>Altera</em></h1>
+                    {/* aspect switcher combobox */}
+                    <div className="aspect-switcher">
+                        <label htmlFor="aspect-select">by </label>
+                        <select id="aspect-select" aria-label="Map view" value={currentAspect} onChange={handleAspectChange}>
+                            <option value="">Map</option>
+                            <option value="regions">Regions</option>
+                            <option value="languages">Languages</option>
+                        </select>
+                    </div>
+                    {/* culture selector
+                    <div style={{marginTop: '8px'}}>
+                        <label htmlFor="culture-select">Look for a territory</label>
+                        <select id="culture-select" onChange={e => { const id = Number(e.target.value); if (id) flyToCulture(id, true); }} value="">
+                            <option value="">-- select culture --</option>
+                            {states.map(s => (
+                                <option key={s.id} value={s.id}>{s.name || s.slug || `#${s.id}`}</option>
+                            ))}
+                        </select>
+                    </div>*/}
+                </div>
                 <select
                     onChange={handleSelect}
                     defaultValue=""
-                    style={{ position: "absolute", top: 10, left: 10, zIndex: 1 }}
+                    style={{position: "absolute", top: 10, left: 10, zIndex: 1}}
                 >
                     <option value="" disabled>Select a country...</option>
                     {countries.map(c => (
@@ -417,26 +660,73 @@ export default function Globe({ groups }) {
                     ))}
                 </select>
 
-                <svg ref={svgRef} style={{ width: "100%", height: "100%" }} />
+                <svg ref={svgRef} style={{width: "100%", height: "100%"}}/>
             </div>
 
-            <div style={{ flex: 1, background: "#f5f5f5" }}>
-                <p style={{ margin: "0 auto", padding: "2rem", width: "500px" }}>
-                    Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nunc eget commodo elit, id vulputate nulla. Maecenas sed massa ultrices nulla tempor scelerisque sit amet eget ipsum. Vestibulum vel mauris a velit finibus lobortis vel quis ipsum. Donec consectetur sapien est, ut aliquam mi pretium vitae. Nam ornare turpis eu velit eleifend bibendum. Donec congue pretium sem hendrerit malesuada. Ut ut lectus aliquet diam ultrices mollis. Fusce ac accumsan dui, eu lacinia velit. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis posuere sapien, eu ullamcorper elit semper sit amet. In id viverra tellus. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Cras finibus, justo ac aliquam mattis, nibh erat ullamcorper lectus, ac auctor lorem odio ut lacus. Suspendisse euismod ex a nisl volutpat congue.
+            <Tooltip ref={tooltipRef} territory={hoveredTerritory} culture={hoveredCulture} groups={hoveredGroups}/>
 
-                    Nulla congue odio et nulla luctus, eget posuere lorem tempus. In mollis, nibh at sollicitudin suscipit, leo dolor maximus purus, vitae ornare nunc tortor aliquet nisl. Proin id rutrum turpis, sed rhoncus metus. Curabitur sed metus eros. Ut mattis eleifend lectus id dignissim. Aliquam erat volutpat. Aliquam in elit nulla. Donec accumsan ante magna, ut iaculis leo congue nec. Proin convallis massa id ex porttitor varius.
+            <div style={{flex: 1, background: "#f5f5f5"}}>
+                <p style={{margin: "0 auto", padding: "2rem", width: "500px"}}>
+                    Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nunc eget commodo elit, id vulputate nulla.
+                    Maecenas sed massa ultrices nulla tempor scelerisque sit amet eget ipsum. Vestibulum vel mauris a
+                    velit finibus lobortis vel quis ipsum. Donec consectetur sapien est, ut aliquam mi pretium vitae.
+                    Nam ornare turpis eu velit eleifend bibendum. Donec congue pretium sem hendrerit malesuada. Ut ut
+                    lectus aliquet diam ultrices mollis. Fusce ac accumsan dui, eu lacinia velit. Lorem ipsum dolor sit
+                    amet, consectetur adipiscing elit. Cras facilisis posuere sapien, eu ullamcorper elit semper sit
+                    amet. In id viverra tellus. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per
+                    inceptos himenaeos. Cras finibus, justo ac aliquam mattis, nibh erat ullamcorper lectus, ac auctor
+                    lorem odio ut lacus. Suspendisse euismod ex a nisl volutpat congue.
 
-                    Maecenas rhoncus dictum varius. Pellentesque nec neque eget massa porttitor mollis sit amet quis dui. Nulla vitae sapien id dolor mattis bibendum. Vivamus nec porta ante, eu vestibulum eros. Fusce sagittis dictum nibh in malesuada. Mauris non odio quis erat facilisis fringilla sit amet eu odio. Pellentesque at tempus massa. Phasellus quis turpis nisl. Aenean luctus egestas efficitur. Duis congue massa quis tellus congue egestas.
+                    Nulla congue odio et nulla luctus, eget posuere lorem tempus. In mollis, nibh at sollicitudin
+                    suscipit, leo dolor maximus purus, vitae ornare nunc tortor aliquet nisl. Proin id rutrum turpis,
+                    sed rhoncus metus. Curabitur sed metus eros. Ut mattis eleifend lectus id dignissim. Aliquam erat
+                    volutpat. Aliquam in elit nulla. Donec accumsan ante magna, ut iaculis leo congue nec. Proin
+                    convallis massa id ex porttitor varius.
 
-                    Aenean quis finibus nisi. Vivamus posuere accumsan orci, sit amet posuere urna cursus at. Fusce a quam ipsum. Proin id neque ipsum. Aenean nec auctor massa. Nam vel mi non turpis consequat molestie. Pellentesque fringilla purus vel libero laoreet ullamcorper. Etiam aliquet viverra semper. Nullam non sagittis est. Integer luctus eros quis tristique ornare. Suspendisse ullamcorper leo non mattis rhoncus. Etiam posuere at turpis sit amet efficitur.
+                    Maecenas rhoncus dictum varius. Pellentesque nec neque eget massa porttitor mollis sit amet quis
+                    dui. Nulla vitae sapien id dolor mattis bibendum. Vivamus nec porta ante, eu vestibulum eros. Fusce
+                    sagittis dictum nibh in malesuada. Mauris non odio quis erat facilisis fringilla sit amet eu odio.
+                    Pellentesque at tempus massa. Phasellus quis turpis nisl. Aenean luctus egestas efficitur. Duis
+                    congue massa quis tellus congue egestas.
 
-                    Proin nec dui neque. Mauris finibus malesuada ipsum, quis facilisis sem laoreet quis. Lorem ipsum dolor sit amet, consectetur adipiscing elit. Donec at nulla tellus. Vestibulum cursus rhoncus feugiat. Donec vel dui vel urna sagittis convallis. Nulla facilisi. Etiam rutrum urna eget eros rhoncus, at pellentesque metus malesuada. In nibh leo, efficitur sed accumsan id, varius at turpis. Fusce gravida vehicula enim, vel rhoncus ligula faucibus ac. Aenean lacus dolor, fermentum et diam sit amet, ullamcorper lobortis nibh.
+                    Aenean quis finibus nisi. Vivamus posuere accumsan orci, sit amet posuere urna cursus at. Fusce a
+                    quam ipsum. Proin id neque ipsum. Aenean nec auctor massa. Nam vel mi non turpis consequat molestie.
+                    Pellentesque fringilla purus vel libero laoreet ullamcorper. Etiam aliquet viverra semper. Nullam
+                    non sagittis est. Integer luctus eros quis tristique ornare. Suspendisse ullamcorper leo non mattis
+                    rhoncus. Etiam posuere at turpis sit amet efficitur.
 
-                    Maecenas porttitor arcu vel augue venenatis condimentum. Aliquam vel sem in est vehicula hendrerit tincidunt sit amet mauris. Suspendisse maximus leo sit amet lorem aliquet, ac viverra tellus luctus. In hac habitasse platea dictumst. Mauris iaculis augue convallis ultrices viverra. Praesent vitae sagittis felis. Pellentesque porta molestie odio tempus hendrerit. Nulla dictum, sem vitae rhoncus commodo, metus massa congue nunc, ornare pulvinar nunc diam id felis. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Suspendisse bibendum mauris elit, sed efficitur nibh pretium ut. Praesent non purus quis tellus eleifend venenatis. Phasellus condimentum, nisl ut ornare tincidunt, erat felis condimentum turpis, ut porta augue tortor fermentum dui. Praesent vehicula, lacus at accumsan iaculis, eros orci porta odio, quis vehicula odio justo vulputate nisi. Cras pellentesque dolor ac mauris varius, in rhoncus urna tincidunt.
+                    Proin nec dui neque. Mauris finibus malesuada ipsum, quis facilisis sem laoreet quis. Lorem ipsum
+                    dolor sit amet, consectetur adipiscing elit. Donec at nulla tellus. Vestibulum cursus rhoncus
+                    feugiat. Donec vel dui vel urna sagittis convallis. Nulla facilisi. Etiam rutrum urna eget eros
+                    rhoncus, at pellentesque metus malesuada. In nibh leo, efficitur sed accumsan id, varius at turpis.
+                    Fusce gravida vehicula enim, vel rhoncus ligula faucibus ac. Aenean lacus dolor, fermentum et diam
+                    sit amet, ullamcorper lobortis nibh.
 
-                    Cras nulla turpis, iaculis quis malesuada ac, interdum ac neque. Maecenas commodo porta rutrum. Duis ut lectus laoreet justo accumsan fringilla tempus quis lorem. Suspendisse euismod orci in libero semper vehicula. Curabitur nec dui vitae magna tincidunt tristique non tincidunt nisl. Vivamus eu lectus vulputate, commodo quam at, fermentum magna. Morbi non sapien non libero dapibus egestas eget at ex. Cras ac efficitur orci. Suspendisse sem turpis, pharetra eget rhoncus in, accumsan et orci. Suspendisse lobortis nulla et dui efficitur, vitae blandit ex congue.
+                    Maecenas porttitor arcu vel augue venenatis condimentum. Aliquam vel sem in est vehicula hendrerit
+                    tincidunt sit amet mauris. Suspendisse maximus leo sit amet lorem aliquet, ac viverra tellus luctus.
+                    In hac habitasse platea dictumst. Mauris iaculis augue convallis ultrices viverra. Praesent vitae
+                    sagittis felis. Pellentesque porta molestie odio tempus hendrerit. Nulla dictum, sem vitae rhoncus
+                    commodo, metus massa congue nunc, ornare pulvinar nunc diam id felis. Class aptent taciti sociosqu
+                    ad litora torquent per conubia nostra, per inceptos himenaeos. Suspendisse bibendum mauris elit, sed
+                    efficitur nibh pretium ut. Praesent non purus quis tellus eleifend venenatis. Phasellus condimentum,
+                    nisl ut ornare tincidunt, erat felis condimentum turpis, ut porta augue tortor fermentum dui.
+                    Praesent vehicula, lacus at accumsan iaculis, eros orci porta odio, quis vehicula odio justo
+                    vulputate nisi. Cras pellentesque dolor ac mauris varius, in rhoncus urna tincidunt.
 
-                    Vivamus lobortis velit nec velit rhoncus, non porttitor sapien pharetra. Ut mi mi, sodales sit amet urna ut, eleifend maximus sem. Nulla dignissim vel dui in porta. Aenean malesuada diam at consequat feugiat. Nulla vel justo fringilla nulla tempus tincidunt. In placerat nibh elit, ut finibus magna ultricies sed. Ut enim lectus, lacinia vitae velit nec, condimentum aliquet ex. Aliquam viverra, purus vitae placerat viverra, mauris est tempor dolor, at accumsan leo lorem sed magna. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Pellentesque in lorem quam. Sed nibh massa, cursus at sapien sit amet, fermentum feugiat tellus.
+                    Cras nulla turpis, iaculis quis malesuada ac, interdum ac neque. Maecenas commodo porta rutrum. Duis
+                    ut lectus laoreet justo accumsan fringilla tempus quis lorem. Suspendisse euismod orci in libero
+                    semper vehicula. Curabitur nec dui vitae magna tincidunt tristique non tincidunt nisl. Vivamus eu
+                    lectus vulputate, commodo quam at, fermentum magna. Morbi non sapien non libero dapibus egestas eget
+                    at ex. Cras ac efficitur orci. Suspendisse sem turpis, pharetra eget rhoncus in, accumsan et orci.
+                    Suspendisse lobortis nulla et dui efficitur, vitae blandit ex congue.
+
+                    Vivamus lobortis velit nec velit rhoncus, non porttitor sapien pharetra. Ut mi mi, sodales sit amet
+                    urna ut, eleifend maximus sem. Nulla dignissim vel dui in porta. Aenean malesuada diam at consequat
+                    feugiat. Nulla vel justo fringilla nulla tempus tincidunt. In placerat nibh elit, ut finibus magna
+                    ultricies sed. Ut enim lectus, lacinia vitae velit nec, condimentum aliquet ex. Aliquam viverra,
+                    purus vitae placerat viverra, mauris est tempor dolor, at accumsan leo lorem sed magna. Class aptent
+                    taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Pellentesque in lorem
+                    quam. Sed nibh massa, cursus at sapien sit amet, fermentum feugiat tellus.
                 </p>
             </div>
         </div>

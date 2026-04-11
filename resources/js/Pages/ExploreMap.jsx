@@ -312,10 +312,10 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
         var defaultColor = '#EBF3F9';
         return groups.map(group => {
             var groupColor = pSBC(0.666, `#${group.color}`, defaultColor);
-            var activeGroupStyle = `.active-g${group.id} .g${group.id} { fill: ${groupColor}; }`;
+            var activeGroupStyle = `.active-g${group.id} path.g${group.id} { fill: ${groupColor}; }`;
             var subGroupColor = pSBC(0.333, `#${group.color}`, defaultColor);
-            var activeSubGroupStyle = group.subGroups.map(subgGroup => `.active-sg${subgGroup.id} .g${group.id}.sg${subgGroup.id}`).join(', ') + ` { fill: ${subGroupColor}; }`;
-            var activeTerritoryStyle = `.active-g${group.id} .g${group.id}:hover { fill: #${group.color} }`;
+            var activeSubGroupStyle = group.subGroups.map(subgGroup => `.active-sg${subgGroup.id} path.g${group.id}.sg${subgGroup.id}`).join(', ') + ` { fill: ${subGroupColor}; }`;
+            var activeTerritoryStyle = `.active-g${group.id} path.g${group.id}:hover { fill: #${group.color} }`;
 
             // https://stackoverflow.com/questions/3942878/how-to-decide-font-color-in-white-or-black-depending-on-background-color
             var red = parseInt(group.color.substring(0, 2), 16);
@@ -324,7 +324,10 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
             var textColor = (red * 0.299 + green * 0.587 + blue * 0.114) > 186 ? '#000000' : '#ffffff';
             var tooltipStyle = `.tooltip.g${group.id} .state-name .territory-name { background-color: #${group.color}; color: ${textColor}; } .tooltip.g${group.id} .state-name .country-name { background-color: #${group.color}7F; color: ${textColor}; } .tooltip.g${group.id} .arrow { border-bottom-color: #${group.color}; } .tooltip.g${group.id} .details { border-color: #${group.color}; }`;
 
-            return `${activeGroupStyle} ${activeSubGroupStyle} ${activeTerritoryStyle} ${tooltipStyle}`;
+            var labelColor = pSBC(0.5, `#${group.color}`, '#000000');
+            var labelStyle = `.active-g${group.id} text.g${group.id} { fill: ${labelColor}; }`;
+
+            return `${activeGroupStyle} ${activeSubGroupStyle} ${activeTerritoryStyle} ${tooltipStyle} ${labelStyle}`;
         }).join('\n');
     }, [groups]);
 
@@ -355,7 +358,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
             const subGroupsByGroup = Object.groupBy(multiGroup, subGroupId => subGroupToFamily.get(subGroupId)?.id);
             const groupIds = Object.keys(subGroupsByGroup).map(Number).filter(Boolean).sort();
 
-            const baseSelector = multiGroup.map(subGroupId => `.sg${subGroupId}`).join('');
+            const baseSelector = 'path' + multiGroup.map(subGroupId => `.sg${subGroupId}`).join('');
             const stripes = groupIds.map(groupId=> {
                 var group = groupMap.get(Number(groupId));
                 return [{
@@ -401,7 +404,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
 
             // create a CSS rule to apply the pattern to elements with class .multi-{key}
             // .active-g1 .g1.g2 { fill: url(#mg-a1-i2); }
-            styleLines.push(`${groupIds.map(groupId => `.active-g${groupId}`).join('')} ${groupIds.map(groupId => `.g${groupId}`).join('')}:hover { fill: url(#mg-${key}); }`);
+            styleLines.push(`${groupIds.map(groupId => `.active-g${groupId}`).join('')} path${groupIds.map(groupId => `.g${groupId}`).join('')}:hover { fill: url(#mg-${key}); }`);
         });
 
         return { multiPatterns: [...patterns.values()], multiPatternStyle: styleLines.join('\n') };
@@ -495,6 +498,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
         if (!mapRef.current) return;
 
         // Clear container just in case, but do not recreate on subsequent state updates
+        // TODO: dont always remove all
         d3.select(mapRef.current).selectAll('*').remove();
 
         const width = d3.select("body").node().getBoundingClientRect().width;
@@ -753,29 +757,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
             ) : null}
             <div
                 className={`${activeGroups.map(groupId => `active-g${groupId}`).join(' ')} ${activeSubGroups.map(subGroupId => `active-sg${subGroupId}`).join(' ')}`}
-                ref={mapRef}></div>
-            <div className="title">
-                <h1>Explore<br/><em>Altera</em></h1>
-                {/* aspect switcher combobox */}
-                <div className="aspect-switcher">
-                    <label htmlFor="aspect-select">by </label>
-                    <select id="aspect-select" aria-label="Map view" value={currentAspect} onChange={handleAspectChange}>
-                        <option value="">Map</option>
-                        <option value="regions">Regions</option>
-                        <option value="languages">Languages</option>
-                    </select>
-                </div>
-                {/* culture selector */}
-                <div style={{marginTop: '8px'}}>
-                    <label htmlFor="culture-select">Look for a territory</label>
-                    <select id="culture-select" onChange={e => { const id = Number(e.target.value); if (id) flyToCulture(id, true); }} value="">
-                        <option value="">-- select culture --</option>
-                        {states.map(s => (
-                            <option key={s.id} value={s.id}>{s.name || s.slug || `#${s.id}`}</option>
-                        ))}
-                    </select>
-                </div>
-            </div>
+                ref={mapRef} style={{display: "none"}}></div>
             {/* single tooltip div used for all territories; content rendered by React from activeTerritory */}
             <div ref={tooltipRef} role="tooltip" aria-hidden="true"
                  className={`tooltip ${activeGroups?.length === 1 ? 'g' + activeGroups[0] : ''}`}
@@ -813,7 +795,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
                     ) : (<div style={{padding: '1em'}}>Loading...</div>)}
                 </div>
             </div>
-            <Globe></Globe>
+            <Globe aspect={aspect} cultures={cultures} groups={groups}></Globe>
         </>
     );
 }

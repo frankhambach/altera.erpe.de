@@ -13,9 +13,9 @@ html, body {
 }
 .title h1 {
     text-transform: uppercase;
-    font-family: cormorantgaramond-semibold,cormorantgaramond,cormorant garamond,serif;
+    font-family: 'Cormorant Garamond', serif;
     font-weight: 700;
-    font-size: 79px;
+    font-size: 80px;
     line-height: .9em;
 }
 .title h1 em {
