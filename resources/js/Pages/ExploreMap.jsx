@@ -7,7 +7,8 @@ import pSBC from 'shade-blend-color';
 import './ExploreMap.css';
 import Globe from "@/Components/Globe";
 
-export default function ExploreMap({ groups, cultures = [], states: initialStates = [], aspect = '' }) {
+export default function ExploreMap({ map: { groups, cultures = [], aspect = '' } }) {
+    console.log(aspect, 'aspect');
     const mapRef = useRef(null);
     const svgRef = useRef(null);
     const countriesRef = useRef(null);
@@ -23,7 +24,7 @@ export default function ExploreMap({ groups, cultures = [], states: initialState
     const [activeGroups, setActiveGroups] = useState([]);
     const [activeTerritory, setActiveTerritory] = useState(null);
     const [activeSubGroups, setActiveSubGroups] = useState([]);
-    const [states, setStates] = useState(initialStates || []);
+    const [states, setStates] = useState([]);
     // UI: detail panel
     const [panelVisible, setPanelVisible] = useState(false);
     const [panelData, setPanelData] = useState(null);

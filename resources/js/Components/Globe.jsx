@@ -30,6 +30,11 @@ export default function Globe({ aspect, cultures, groups }) {
     const groupsById = useMemo(() => new Map(groups.map(group => [group.id, group])), [groups]);
     const groupIdsBySubGroupId = useMemo(() => new Map(groups.flatMap(group => group.subGroups.map(subGroup => [subGroup.id, group.id]))), [groups]);
 
+    const culturesByIdRef = useRef(culturesById);
+    useEffect(() => { culturesByIdRef.current = culturesById; }, [culturesById]);
+    const groupIdsBySubGroupIdRef = useRef(groupIdsBySubGroupId);
+    useEffect(() => { groupIdsBySubGroupIdRef.current = groupIdsBySubGroupId; }, [groupIdsBySubGroupId]);
+
     const hoveredTerritory = useMemo(() => territoriesById.get(hoveredId)?.properties, [hoveredId, territoriesById]);
     const hoveredCulture = useMemo(() => culturesById.get(hoveredId), [hoveredId, culturesById]);
     const hoveredGroups = useMemo(() => getGroupIds(hoveredCulture).map(groupId => groupsById.get(groupId)), [hoveredCulture, groupsById]);
@@ -77,7 +82,7 @@ export default function Globe({ aspect, cultures, groups }) {
             return [];
         }
 
-        return culture.groups ? culture.groups : culture.subGroups.map(id => groupIdsBySubGroupId.get(id)).filter(Boolean);
+        return culture.groups ? culture.groups : culture.subGroups.map(id => groupIdsBySubGroupIdRef.current.get(id)).filter(Boolean);
     }
 
     useEffect(() => {
@@ -327,7 +332,7 @@ export default function Globe({ aspect, cultures, groups }) {
                     //.style('opacity', 1)
                     .on('mouseover', function(event, data) {
                         const id = data.properties.id;
-                        const culture = culturesById.get(id);
+                        const culture = culturesByIdRef.current?.get(id);
                         if (culture) {
                             const subGroupIds = culture.subGroups;
                             const groupIds = getGroupIds(culture);
@@ -564,6 +569,10 @@ export default function Globe({ aspect, cultures, groups }) {
                     setContainerHeight(34);
                     console.log('number of frames', ++numFrames);
                     isAnimating = false;
+
+                    const mapSegment = currentAspect ? `/on/map/${currentAspect}` : '';
+                    const url = `/explore/country/${feature.properties.slug}${mapSegment}`;
+                    Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
                 }
 
                 if (t < 1) {
