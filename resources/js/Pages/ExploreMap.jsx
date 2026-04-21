@@ -1,10 +1,10 @@
-import React, {useMemo} from 'react';
-import { Head } from '@inertiajs/inertia-react';
+import {useMemo} from 'react';
+import {Head} from '@inertiajs/inertia-react';
 import pSBC from 'shade-blend-color';
 import './ExploreMap.css';
 import Globe from "@/Components/Globe";
 
-export default function ExploreMap({ map: { groups, cultures = [], aspect = '' } }) {
+export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }, country }) {
     // Build a lookup from subgroup id -> parent group (family)
     const subGroupToFamily = useMemo(() => {
         const m = new Map();
@@ -18,7 +18,15 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
 
     const multiGroups = useMemo(() => new Map(cultures.filter(culture => culture.subGroups.length > 1).map(culture => culture.subGroups.slice().sort()).map(subGroupIds => [subGroupIds.join('-'), subGroupIds]).values()), [cultures]);
 
-    // Build a memoized CSS string for groups (React-driven, no direct DOM writes)
+    // https://stackoverflow.com/questions/3942878/how-to-decide-font-color-in-white-or-black-depending-on-background-color
+    function getContrastingTextColor(color) {
+        var red = parseInt(color.substring(0, 2), 16);
+        var green = parseInt(color.substring(2, 4), 16);
+        var blue = parseInt(color.substring(4, 6), 16);
+        return (red * 0.299 + green * 0.587 + blue * 0.114) > 186 ? '#000000' : '#ffffff';
+    }
+
+// Build a memoized CSS string for groups (React-driven, no direct DOM writes)
     const groupStyles = useMemo(() => {
         if (!groups || groups.length === 0) return '';
 
@@ -30,11 +38,7 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
             var activeSubGroupStyle = group.subGroups.map(subgGroup => `.active-sg${subgGroup.id} path.g${group.id}.sg${subgGroup.id}`).join(', ') + ` { fill: ${subGroupColor}; }`;
             var activeTerritoryStyle = `.active-g${group.id} path.g${group.id}:hover { fill: #${group.color} }`;
 
-            // https://stackoverflow.com/questions/3942878/how-to-decide-font-color-in-white-or-black-depending-on-background-color
-            var red = parseInt(group.color.substring(0, 2), 16);
-            var green = parseInt(group.color.substring(2, 4), 16);
-            var blue = parseInt(group.color.substring(4, 6), 16);
-            var textColor = (red * 0.299 + green * 0.587 + blue * 0.114) > 186 ? '#000000' : '#ffffff';
+            var textColor = getContrastingTextColor(group.color);
             var tooltipStyle = `.tooltip.g${group.id} .state-name .territory-name { background-color: #${group.color}; color: ${textColor}; } .tooltip.g${group.id} .state-name .country-name { background-color: #${group.color}7F; color: ${textColor}; } .tooltip.g${group.id} .arrow { border-bottom-color: #${group.color}; } .tooltip.g${group.id} .details { border-color: #${group.color}; }`;
 
             var labelColor = pSBC(0.5, `#${group.color}`, '#000000');
@@ -57,8 +61,26 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
         }, [[]]);
     }
 
+    const multiGroupColorSeconds = 2;
+    const multiGroupTransitionSeconds = 0.5;
+
+    function createKeyframes(name, colors, alpha = '') {
+        const secondPercentage = 100 / (colors.length * (multiGroupColorSeconds + multiGroupTransitionSeconds));
+        colors = colors.map(color => { return { backgroundColor: color, textColor: getContrastingTextColor(color.substring(1)) } });
+        const keyframes = colors.map((color, index) => `${index * secondPercentage * (multiGroupColorSeconds + multiGroupTransitionSeconds)}% { background-color: ${color.backgroundColor}${alpha}; color: ${color.textColor}; } ${index * secondPercentage * (multiGroupColorSeconds + multiGroupTransitionSeconds) + secondPercentage * multiGroupColorSeconds}% { background-color: ${color.backgroundColor}${alpha}; color: ${color.textColor}; }`);
+        keyframes.push(`100% { background-color: ${colors[0].backgroundColor}${alpha}; color: ${colors[0].textColor}; }`);
+        return `@keyframes ${name} {${keyframes.join(' ')}}`;
+    }
+
+    function createBorderKeyframes(name, colors, propertyName) {
+        const secondPercentage = 100 / (colors.length * (multiGroupColorSeconds + multiGroupTransitionSeconds));
+        const keyframes = colors.map((color, index) => `${index * secondPercentage * (multiGroupColorSeconds + multiGroupTransitionSeconds)}% { ${propertyName}: ${color}; } ${index * secondPercentage * (multiGroupColorSeconds + multiGroupTransitionSeconds) + secondPercentage * multiGroupColorSeconds}% { ${propertyName}: ${color}; }`);
+        keyframes.push(`100% { ${propertyName}: ${colors[0]}; }`);
+        return `@keyframes ${name} {${keyframes.join(' ')}}`;
+    }
+
     // Build SVG stripe patterns for multiGroups and a small stylesheet mapping .multi-{key} to the pattern
-    const { multiPatterns, multiPatternStyle } = React.useMemo(() => {
+    const { multiPatterns, multiPatternStyle } = useMemo(() => {
         if (!multiGroups || multiGroups.length === 0) return { multiPatterns: [], multiPatternStyle: '' };
 
         // map group id -> group for color lookup
@@ -118,6 +140,22 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
             // create a CSS rule to apply the pattern to elements with class .multi-{key}
             // .active-g1 .g1.g2 { fill: url(#mg-a1-i2); }
             styleLines.push(`${groupIds.map(groupId => `.active-g${groupId}`).join('')} path${groupIds.map(groupId => `.g${groupId}`).join('')}:hover { fill: url(#mg-${key}); }`);
+
+            const territoryNameKeyFramesName = 'kftn' + groupIds.join('-');
+            styleLines.push(createKeyframes(territoryNameKeyFramesName, colors));
+            styleLines.push(`.tooltip${groupIds.map(groupId => `.g${groupId}`).join('')} .state-name .territory-name { animation: ${territoryNameKeyFramesName} ${colors.length * (multiGroupColorSeconds + multiGroupTransitionSeconds)}s infinite; }`);
+
+            const countryNameKeyFramesName = 'kfcn' + groupIds.join('-');
+            styleLines.push(createKeyframes(countryNameKeyFramesName, colors, '7F'));
+            styleLines.push(`.tooltip${groupIds.map(groupId => `.g${groupId}`).join('')} .state-name .country-name { animation: ${countryNameKeyFramesName} ${colors.length * (multiGroupColorSeconds + multiGroupTransitionSeconds)}s infinite; }`);
+
+            const arrowKeyFramesName = 'kfa' + groupIds.join('-');
+            styleLines.push(createBorderKeyframes(arrowKeyFramesName, colors, 'border-bottom-color'));
+            styleLines.push(`.tooltip${groupIds.map(groupId => `.g${groupId}`).join('')} .arrow { animation: ${arrowKeyFramesName} ${colors.length * (multiGroupColorSeconds + multiGroupTransitionSeconds)}s infinite; }`);
+
+            const detailsKeyFramesName = 'kfd' + groupIds.join('-');
+            styleLines.push(createBorderKeyframes(detailsKeyFramesName, colors, 'border-color'));
+            styleLines.push(`.tooltip${groupIds.map(groupId => `.g${groupId}`).join('')} .details { animation: ${detailsKeyFramesName} ${colors.length * (multiGroupColorSeconds + multiGroupTransitionSeconds)}s infinite; });`);
         });
 
         return { multiPatterns: [...patterns.values()], multiPatternStyle: styleLines.join('\n') };
@@ -149,7 +187,7 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
                     </defs>
                 </svg>
             ) : null}
-            <Globe aspect={aspect} cultures={cultures} groups={groups}></Globe>
+            <Globe aspect={aspect} cultures={cultures} groups={groups} country={country}></Globe>
         </>
     );
 }

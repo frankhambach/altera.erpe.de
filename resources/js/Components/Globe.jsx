@@ -3,11 +3,15 @@ import * as d3 from "d3";
 import Tooltip from "@/Components/Tooltip";
 import {Inertia} from "@inertiajs/inertia";
 
-export default function Globe({ aspect, cultures, groups }) {
-    const [currentAspect, setCurrentAspect] = React.useState(aspect || '');
-
+export default function Globe({ aspect, cultures, groups, country }) {
+    const [currentAspect, setCurrentAspect] = useState(aspect || '');
     // sync whenever the server-provided aspect changes (Inertia visit may update props)
     useEffect(() => setCurrentAspect(aspect || ''), [aspect]);
+
+    const [currentCountrySlug, setCurrentCountrySlug] = useState(country?.slug || '');
+    useEffect(() => setCurrentCountrySlug(country?.slug || ''), [country]);
+
+    const previousCountrySlugRef = useRef('');
 
     const [territories, setTerritories] = useState(null);
     const [hoveredId, setHoveredId] = useState(null);
@@ -17,18 +21,15 @@ export default function Globe({ aspect, cultures, groups }) {
     const tooltipRef = useRef();
 
     // camera state (do NOT use React state here)
-    const rotationRef = useRef([0, 0, 0]);
+    const rotationRef = useRef([0, -30, 0]);
     const scaleRef = useRef(1);
-
-    // expose focus function to React UI
-    const focusRef = useRef(null);
-
-    const [containerHeight, setContainerHeight] = useState(100);
 
     const territoriesById = useMemo(() => new Map(territories?.map(territory => [territory.properties.id, territory])), [territories]);
     const culturesById = useMemo(() => new Map(cultures.map(culture => [culture.id, culture])), [cultures]);
     const groupsById = useMemo(() => new Map(groups.map(group => [group.id, group])), [groups]);
     const groupIdsBySubGroupId = useMemo(() => new Map(groups.flatMap(group => group.subGroups.map(subGroup => [subGroup.id, group.id]))), [groups]);
+
+    const territoriesBySlug = useMemo(() => new Map(territories?.map(territory => [territory.properties.slug, territory])), [territories]);
 
     const culturesByIdRef = useRef(culturesById);
     useEffect(() => { culturesByIdRef.current = culturesById; }, [culturesById]);
@@ -45,7 +46,7 @@ export default function Globe({ aspect, cultures, groups }) {
         return territories
             .map(f => ({
                 name: f.properties.name,
-                feature: f,
+                slug: f.properties.slug,
             }))
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [territories]);
@@ -97,6 +98,7 @@ export default function Globe({ aspect, cultures, groups }) {
             return d3.geoOrthographic()
                 .translate([width / 2, height / 2])
                 .scale(getBaseScale(width, height))
+                .rotate([0,-30])
                 .clipAngle(90);
         }
 
@@ -105,6 +107,7 @@ export default function Globe({ aspect, cultures, groups }) {
         }
 
         const projection = getInitialProjection();
+        const isInitialRendering = svg.select('path.territory').node() === null;
 
         const path = d3.geoPath(projection);
 
@@ -123,10 +126,140 @@ export default function Globe({ aspect, cultures, groups }) {
                 .attr("stroke-width", 0.5);
         }
 
+        svg.selectAll("path.territory")
+            .data(territories, data => data.properties.id)
+            .join(
+                enter => enter.append('path')
+                    .attr('class', data => {
+                        const id = data.properties.id;
+                        const culture = culturesById.get(id);
+                        if (!culture) {
+                            return 'territory';
+                        }
+
+                        const subGroupIds = culture.subGroups;
+                        const groupIds = getGroupIds(culture);
+
+                        const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
+                        const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
+                        return `territory ${groupClasses} ${subGroupClasses}`;
+                    })
+                    .attr('d', path)
+                    //.style('opacity', 1)
+                    .on('mouseover', function(event, data) {
+                        const id = data.properties.id;
+                        const culture = culturesByIdRef.current?.get(id);
+                        if (culture) {
+                            const subGroupIds = culture.subGroups;
+                            const groupIds = getGroupIds(culture);
+
+                            containerRef.current.className = `map ${groupIds.map(groupId => `active-g${groupId}`).join(' ')} ${subGroupIds.map(subGroupId => `active-sg${subGroupId}`).join(' ')}`;
+                            //setActiveGroups(groupIds);
+                            //setActiveSubGroups(subGroupIds);
+                        }
+
+                        setHoveredId(id);
+                        // merge: let culture metadata override any stale geometry-derived properties
+                        //setActiveTerritory(Object.assign({}, data.properties || {}, culture));
+                        showTooltipAt(event);
+                    })
+                    .on('click', function(event, data) {
+                        const slug = data.properties.slug;
+                        setCurrentCountrySlug(slug);
+                        const mapSegment = currentAspect ? `/on/map/${currentAspect}` : '';
+                        const url = `/explore/country/${slug}${mapSegment}`;
+                        Inertia.get(url, {}, { preserveState: true, preserveScroll: true, only: ["country"] });
+                        event.stopPropagation();
+                    })
+                    .on('mousemove', function(event) {
+                        moveTooltipTo(event);
+                    })
+                    .on('mouseout', function() {
+                        hideTooltip();
+                    })
+                ,
+                // UPDATE
+                update => update.attr('d', path).attr('class', data => {
+                        const id = data.properties.id;
+                        const culture = culturesById.get(id);
+                        if (!culture) {
+                            return 'territory';
+                        }
+
+                        const subGroupIds = culture.subGroups;
+                        const groupIds = getGroupIds(culture);
+
+                        const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
+                        const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
+                        return `territory ${groupClasses} ${subGroupClasses}`;
+                    }
+                ),
+                // EXIT
+                exit => exit.remove());
+
         // Sort features by area (priority)
         const featuresSorted = [...territories].sort(
             (a, b) => d3.geoArea(b) - d3.geoArea(a)
         );
+
+        // LABEL INIT
+        const labelLayer = svg.select('.labels').node() ? svg.select('.labels') : svg.append('g').attr('class', 'labels');
+        labelLayer.selectAll("text")
+            .data(featuresSorted, d => d.properties.id)
+            .join("text")
+            .style("pointer-events", "none")
+            //.style("opacity", 0)
+            .text(data => data.properties.name)
+            .attr('class', data => {
+                const id = data.properties.id;
+                const culture = culturesById.get(id);
+                if (!culture) {
+                    return 'territory';
+                }
+
+                const subGroupIds = culture.subGroups;
+                const groupIds = getGroupIds(culture);
+
+                const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
+                const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
+                return `label ${groupClasses} ${subGroupClasses}`;
+            });
+
+        // Zoom
+        const zoom = d3.zoom()
+            .scaleExtent([1, 8])
+            .on("zoom", (event) => {
+                scaleRef.current = event.transform.k;
+                render();
+            });
+
+
+        const drag = d3.drag()
+            .on("start", (event) => {
+                stopInertia();
+                v0 = projectToSphere(event.x, event.y);
+                vp = v0;
+                r0 = rotationRef.current.slice();
+                velocity = [0, 0];
+            })
+            .on("drag", (event) => {
+                const v1 = projectToSphere(event.x, event.y);
+                const delta = rotationFromVectors(v0, v1);
+
+                rotationRef.current = [
+                    r0[0] + delta[0],
+                    r0[1] + delta[1],
+                    0
+                ];
+
+                const deltap = rotationFromVectors(vp, v1);
+                vp = v1;
+                velocity = [deltap[0], deltap[1]];
+                render();
+            })
+            .on("end", () => startInertia());
+
+        svg.call(drag).call(zoom);
 
         function overlaps(a, b) {
             return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
@@ -135,9 +268,11 @@ export default function Globe({ aspect, cultures, groups }) {
         function render() {
             const width = containerRef.current.clientWidth;
             const height = containerRef.current.clientHeight;
-            const baseScale = Math.min(width, height) / 2.2;
-            console.log('render');
+            const baseScale = getBaseScale(width, height);
+            //console.log('render');
 
+            //console.log(width, height, scaleRef.current, baseScale * scaleRef.current);
+            //console.trace();
             svg.selectAll("circle")
             //background
                 .attr("cx", width / 2)
@@ -185,7 +320,7 @@ export default function Globe({ aspect, cultures, groups }) {
                         return;
                     }*/
 
-                    const fontSize = Math.max(12, Math.min(20, area / 1000));
+                    const fontSize = Math.max(12, Math.min(20, (area * 2 / 5000) + 12));
 
                     const labelHeight = fontSize;
                     const labelWidth = el.text().length * fontSize;
@@ -196,6 +331,7 @@ export default function Globe({ aspect, cultures, groups }) {
                         y2: y + labelHeight / 2,
                     };
                     const tooClose = placed.some(p => overlaps(labelBoundingBox, p));
+                    // TODO: try again with smaller font
 
                     if (tooClose) {
                         el.style("opacity", 0);
@@ -302,114 +438,13 @@ export default function Globe({ aspect, cultures, groups }) {
                 tooltipTimeout = null;
             }, 220); // slightly longer than CSS transition
 
-            containerRef.current.className = '';
+            containerRef.current.className = 'map';
             setHoveredId(null);
             if (tooltipAnimationFrame) {
                 cancelAnimationFrame(tooltipAnimationFrame);
                 tooltipAnimationFrame = null;
             }
         }
-
-        svg.selectAll("path.territory")
-            .data(territories, data => data.properties.id)
-            .join(
-                enter => enter.append('path')
-                    .attr('class', data => {
-                        const id = data.properties.id;
-                        const culture = culturesById.get(id);
-                        if (!culture) {
-                            return 'territory';
-                        }
-
-                        const subGroupIds = culture.subGroups;
-                        const groupIds = getGroupIds(culture);
-
-                        const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
-                        const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
-                        return `territory ${groupClasses} ${subGroupClasses}`;
-                    })
-                    .attr('d', path)
-                    //.style('opacity', 1)
-                    .on('mouseover', function(event, data) {
-                        const id = data.properties.id;
-                        const culture = culturesByIdRef.current?.get(id);
-                        if (culture) {
-                            const subGroupIds = culture.subGroups;
-                            const groupIds = getGroupIds(culture);
-
-                            containerRef.current.className = `${groupIds.map(groupId => `active-g${groupId}`).join(' ')} ${subGroupIds.map(subGroupId => `active-sg${subGroupId}`).join(' ')}`;
-                            //setActiveGroups(groupIds);
-                            //setActiveSubGroups(subGroupIds);
-                        }
-
-                        setHoveredId(id);
-                        // merge: let culture metadata override any stale geometry-derived properties
-                        //setActiveTerritory(Object.assign({}, data.properties || {}, culture));
-                        showTooltipAt(event);
-                    })
-                    .on('click', function(event, data) {
-                        const id = data.properties.id;
-                        focusCountry(data);
-                        event.stopPropagation();
-                    })
-                    .on('mousemove', function(event) {
-                        moveTooltipTo(event);
-                    })
-                    .on('mouseout', function() {
-                        hideTooltip();
-                    })
-                ,
-                // UPDATE
-                update => update.attr('d', path).attr('class', data => {
-                        const id = data.properties.id;
-                        const culture = culturesById.get(id);
-                        if (!culture) {
-                            return 'territory';
-                        }
-
-                        const subGroupIds = culture.subGroups;
-                        const groupIds = getGroupIds(culture);
-
-                        const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
-                        const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
-                        return `territory ${groupClasses} ${subGroupClasses}`;
-                    }
-                ),
-                // EXIT
-                exit => exit.remove());
-
-        // LABEL INIT
-        const labelLayer = svg.select('.labels').node() ? svg.select('.labels') : svg.append('g').attr('class', 'labels');
-        labelLayer.selectAll("text")
-            .data(featuresSorted, d => d.properties.id)
-            .join("text")
-            .style("pointer-events", "none")
-            //.style("opacity", 0)
-            .text(data => data.properties.name)
-            .attr('class', data => {
-                const id = data.properties.id;
-                const culture = culturesById.get(id);
-                if (!culture) {
-                    return 'territory';
-                }
-
-                const subGroupIds = culture.subGroups;
-                const groupIds = getGroupIds(culture);
-
-                const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
-                const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
-                return `label ${groupClasses} ${subGroupClasses}`;
-            });
-
-        // Zoom
-        const zoom = d3.zoom()
-            .scaleExtent([1, 8])
-            .on("zoom", (event) => {
-                scaleRef.current = event.transform.k;
-                render();
-            });
-
-        //svg.call(zoom);
 
         // --- Trackball helpers ---
         function projectToSphere(x, y) {
@@ -484,47 +519,24 @@ export default function Globe({ aspect, cultures, groups }) {
             inertiaFrame = requestAnimationFrame(step);
         }
 
-        const drag = d3.drag()
-            .on("start", (event) => {
-                stopInertia();
-                v0 = projectToSphere(event.x, event.y);
-                vp = v0;
-                r0 = rotationRef.current.slice();
-                velocity = [0, 0];
-            })
-            .on("drag", (event) => {
-                const v1 = projectToSphere(event.x, event.y);
-                const delta = rotationFromVectors(v0, v1);
-
-                rotationRef.current = [
-                    r0[0] + delta[0],
-                    r0[1] + delta[1],
-                    0
-                ];
-
-                const deltap = rotationFromVectors(vp, v1);
-                vp = v1;
-                velocity = [deltap[0], deltap[1]];
-                render();
-            })
-            .on("end", () => startInertia());
-
-        svg.call(drag).call(zoom);
-
         let isAnimating = false;
 
         // --- Focus logic (shared by click + dropdown) ---
         function focusCountry(feature) {
             stopInertia();
 
+            const heightInVh = country ? 34 : 100;
+            //containerRef.current.style.height = `${containerHeight}vh`;
+
             const width = containerRef.current.clientWidth;
             const height = containerRef.current.clientHeight;
-            const targetHeight = height / containerHeight * 34;
+            const targetHeight = height / heightInVh * 34;
+            //console.log(targetHeight, heightInVh, height);
 
             // --- Compute target rotation first ---
             const centroid = d3.geoCentroid(feature.geometry);
             const targetRotation = [-centroid[0], -centroid[1], 0];
-            console.log('targetRotation = ', targetRotation);
+            //console.log('targetRotation = ', targetRotation);
 
             // --- Use a TEMPORARY projection to compute bounds correctly ---
             const tempProjection = d3.geoOrthographic()
@@ -543,36 +555,45 @@ export default function Globe({ aspect, cultures, groups }) {
             const startRotation = rotationRef.current;
             const rotateInterp = d3.interpolate(startRotation, targetRotation);
             const kInterp = d3.interpolate(scaleRef.current, targetK);
-            const heightInterp = d3.interpolate(containerHeight, 34);
+            //console.log('targetK = ', targetK, scaleRef.current);
+            const heightInterp = d3.interpolate(heightInVh, 34);
 
             const duration = 1250;
             const start = performance.now();
+            //console.log('start = ', start);
 
             let numFrames = 0;
 
             function animate(now) {
+                //console.log(now);
                 const t = Math.min(1, (now - start) / duration);
-                ++numFrames;
+                //console.log('t = ', t);
 
-                rotationRef.current = rotateInterp(t);
-                scaleRef.current = kInterp(t);
+                if (t > 0) {
+                    ++numFrames;
 
-                containerRef.current.style.height = `${heightInterp(t)}vh`;
+                    rotationRef.current = rotateInterp(t);
+                    scaleRef.current = kInterp(t);
 
-                render();
+                    containerRef.current.style.height = `${heightInterp(t)}vh`;
 
-                if (t === 1) {
-                    svg.call(
-                        zoom.transform,
-                        d3.zoomIdentity.scale(scaleRef.current)
-                    );
-                    setContainerHeight(34);
-                    console.log('number of frames', ++numFrames);
-                    isAnimating = false;
+                    render();
 
-                    const mapSegment = currentAspect ? `/on/map/${currentAspect}` : '';
-                    const url = `/explore/country/${feature.properties.slug}${mapSegment}`;
-                    Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
+                    if (t === 1) {
+                        svg.call(
+                            zoom.transform,
+                            d3.zoomIdentity.scale(scaleRef.current)
+                        );
+
+                        containerRef.current.style.removeProperty('height');
+                        //setContainerHeight(34);
+                        //console.log('number of frames', ++numFrames);
+                        isAnimating = false;
+
+                        /*const mapSegment = currentAspect ? `/on/map/${currentAspect}` : '';
+                        const url = `/explore/country/${feature.properties.slug}${mapSegment}`;
+                        Inertia.get(url, {}, { preserveState: true, preserveScroll: true });*/
+                    }
                 }
 
                 if (t < 1) {
@@ -584,16 +605,66 @@ export default function Globe({ aspect, cultures, groups }) {
             requestAnimationFrame(animate);
         }
 
-        // expose to React
-        focusRef.current = focusCountry;
+        function focusCountryImmediately(feature){
+            const width = containerRef.current.clientWidth;
+            const height = containerRef.current.clientHeight;
+
+            const centroid = d3.geoCentroid(feature.geometry);
+            const targetRotation = [-centroid[0], -centroid[1], 0];
+
+            const tempProjection = d3.geoOrthographic()
+                .rotate(targetRotation)
+                .scale(getBaseScale(width, height));
+
+            const tempPath = d3.geoPath(tempProjection);
+
+            const [[x0, y0], [x1, y1]] = tempPath.bounds(feature.geometry);
+
+            const dx = x1 - x0;
+            const dy = y1 - y0;
+
+            const k = Math.max(1, Math.min(8, Math.min(width / dx, height / dy) * 0.8));// / baseScale;
+
+            rotationRef.current = targetRotation;
+            scaleRef.current = k;
+
+            svg.call(
+                zoom.transform,
+                d3.zoomIdentity.scale(scaleRef.current)
+            );
+        }
 
         const resizeObserver = new ResizeObserver(() => { if (!isAnimating) { render(); } });
         resizeObserver.observe(containerRef.current);
 
-        render();
+        if (isInitialRendering) {
+            // map newly rendered
+            if (currentCountrySlug) {
+                // initialProjection on country without animation
+                focusCountryImmediately(territoriesBySlug.get(currentCountrySlug));
+                previousCountrySlugRef.current = currentCountrySlug;
+            } else {
+                // default initialProjection
+            }
+
+            render();
+        } else {
+
+            render();
+
+            // map already rendered
+            console.log(currentCountrySlug, previousCountrySlugRef.current);
+            if (currentCountrySlug && currentCountrySlug != previousCountrySlugRef.current) { // use currentCountrySlug (easier to track in React state) rather than country prop directly, to avoid unnecessary focus if country object reference changes without actual country change)
+                // if country is not the same as previousCountry then focusCountry
+                // previousCountry will be saved in ref
+                console.log('animating to country ', currentCountrySlug);
+                focusCountry(territoriesBySlug.get(currentCountrySlug));
+                previousCountrySlugRef.current = currentCountrySlug;
+            }
+        }
 
         return () => resizeObserver.disconnect();
-    }, [territories, containerHeight, culturesById, groupIdsBySubGroupId]);
+    }, [territories, culturesById, groupIdsBySubGroupId, currentCountrySlug]);
 
     // Hide tooltip when clicking/tapping outside the map. Clicking on a path stops propagation so won't hide.
     useEffect(() => {
@@ -610,32 +681,31 @@ export default function Globe({ aspect, cultures, groups }) {
     function handleAspectChange(event) {
         const next = event.target.value || '';
         setCurrentAspect(next);
-        const url = next ? `/explore/map/${next}` : '/explore/map';
+        let url = next ? `/explore/map/${next}` : '/explore/map';
+        if (currentCountrySlug) {
+            const mapSegment = next ? `/on/map/${next}` : '';
+            url = `/explore/country/${currentCountrySlug}${mapSegment}`;
+        }
+
         // Use Inertia to visit the new URL without full page reload and preserve component state
         Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
     }
 
     // React handler for dropdown
     function handleSelect(e) {
-        const name = e.target.value;
-        const item = countries.find(c => c.name === name);
-        if (item && focusRef.current) {
-            focusRef.current(item.feature);
-        }
+        const slug = e.target.value;
+        setCurrentCountrySlug(slug);
+        const mapSegment = currentAspect ? `/on/map/${currentAspect}` : '';
+        const url = `/explore/country/${slug}${mapSegment}`;
+        Inertia.get(url, {}, { preserveState: true, preserveScroll: true, only: ["country"] });
     }
 
     // height: `${100 - progress * 66}vh`,
     return (
-        <div style={{width: "100%", height: "100vh", display: "flex", flexDirection: "column"}}>
+        <div className={country != null ? 'territory-details' : 'explore'} style={{width: "100%", height: "100vh", display: "flex", flexDirection: "column"}}>
             <div
                 ref={containerRef}
-                style={{
-                    width: "100%",
-                    height: `${containerHeight}vh`,
-                    position: "relative",
-                    flexShrink: 0,
-                }}
-            >
+                className={'map'}>
                 <div className="title">
                     <h1>Explore<br /><em>Altera</em></h1>
                     {/* aspect switcher combobox */}
@@ -660,12 +730,12 @@ export default function Globe({ aspect, cultures, groups }) {
                 </div>
                 <select
                     onChange={handleSelect}
-                    defaultValue=""
+                    value={currentCountrySlug}
                     style={{position: "absolute", top: 10, left: 10, zIndex: 1}}
                 >
                     <option value="" disabled>Select a country...</option>
                     {countries.map(c => (
-                        <option key={c.name} value={c.name}>{c.name}</option>
+                        <option key={c.name} value={c.slug}>{c.name}</option>
                     ))}
                 </select>
 
