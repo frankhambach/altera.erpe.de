@@ -55,10 +55,14 @@ Route::get('/alteradle', function () {
 
 // Explore map page: build and pass `groups`, all culture/language data (no geometries) and the data endpoint URL;
 // the client will fetch geometries in pages from the MapController.
-Route::get('/explore/map/{aspect?}', [MapController::class, 'map'])->whereIn('aspect', ['languages', 'regions', 'religions', 'scripts'] /*MapAspect::cases()*/);
+Route::get('/explore/globe', [MapController::class, 'map']);
+Route::get('/explore/globe/with/{aspect?}', [MapController::class, 'map'])->whereIn('aspect', ['languages', 'regions', 'religions', 'scripts'] /*MapAspect::cases()*/);
 
+// /explore/country/{slug}/on/globe/with/{aspect}
+// /explore/country/{slug}/on/map/mercator/with/{aspect}
 // Data endpoint for paginated cultures (AJAX)
-Route::get('/explore/map/data', [MapController::class, 'data'])->name('map.data');
+Route::get('/explore/country/{countrySlug?}', [MapController::class, 'country']);
+Route::get('/explore/country/{countrySlug?}/on/globe/with/{aspect}', [MapController::class, 'country'])->whereIn('aspect', ['languages', 'regions', 'religions', 'scripts'] /*MapAspect::cases()*/);
 
 Route::apiResource('/landmass', LandmassController::class);
 Route::apiResource('/continent', ContinentController::class);

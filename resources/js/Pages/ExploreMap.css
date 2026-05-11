@@ -15,11 +15,11 @@ html, body {
     text-transform: uppercase;
     font-family: 'Cormorant Garamond', serif;
     font-weight: 700;
-    font-size: 80px;
+    font-size: 5em;
     line-height: .9em;
 }
 .title h1 em {
-    color: #E4884A;
+    color: #C0904F;
     font-style: normal;
 }
 .title label {
@@ -33,19 +33,81 @@ html, body {
     font-family: caudex,serif;
     font-size: 18px;
 }
-.title select {
-    background: transparent;
-    border: none;
-    border-bottom: 1px solid black;
+
+.territory-lookup {
+    position: absolute;
+    left: 15%;
+    bottom: 30px;
 }
-.title select::picker-icon {
-    color: #999999;
-    transition: 0.4s rotate;
+.territory-lookup label {
+    font-family: 'Open Sans', serif;
+    font-size: 14px;
+    padding: .4em 0;
+    margin: 0;
+    display: inline-block;
+    color: #C0904F;
+    text-transform: uppercase;
 }
-.title ::picker(select) {
+
+select {
     appearance: base-select;
     background: transparent;
     border: none;
+    font-family: caudex,serif;
+    font-size: 18px;
+    padding: 0.1em 0.1em 0.1em 0;
+    border-bottom: 1px solid #252D28;
+    margin: 0;
+}
+.title select {
+    margin: 0 0.5em;
+}
+select:active, select:focus {
+    outline: none;
+    border-color: #252D28;
+    box-shadow: none;
+}
+select::picker-icon {
+    appearance: base-select;
+    content: url("/resources/graphics/caret.svg");
+    color: #252D28;
+    width: 0.6em;
+    position: relative;
+    top: -0.1em;
+    /*transition: 0.4s rotate;*/
+}
+/*select:open::picker-icon {
+    rotate: 180deg;
+}*/
+::picker(select) {
+    appearance: base-select;
+    border: 1px solid #ababab;
+    border-radius: 4px;
+    box-shadow: 0 3px 3px 1px #00000033;
+    margin-top: 4px;
+    background: transparent;
+    /*border: none;*/
+}
+option {
+    background: #FFFFFF7F;
+    backdrop-filter: blur(5px);
+    border-bottom: 1px solid #252D2833;
+    padding: 0.1em 1em;
+    color: #252D28;
+}
+option:hover {
+    background-color: #C0904F7F;
+}
+option:last-child {
+    border: none;
+}
+option:focus-visible {
+    background-color: #C0904F7F;
+    outline: none;
+}
+select option::checkmark {
+    display: none;
+    content: "✓" / "";
 }
 
 .map {
@@ -59,14 +121,44 @@ html, body {
     height: 34vh;
 }
 
+.almanach {
+    display: none;
+}
+
+.territory-details .almanach {
+    display: block;
+}
+
 .territory {
     fill: #EBF3F9;
     stroke: #FFFFFF;
     stroke-width: 1px;
 }
 
+.territory:hover {
+    fill: #ababab;
+}
+
+.territory.current {
+    fill: #D1CBC3;
+}
+.current-territory {
+    pointer-events: none;
+    fill: none;
+    stroke: #E1874A;
+    stroke-width: 2px;
+}
+
+.background {
+    filter: drop-shadow(40px 40px 40px rgba(0,0,0,0.1));
+}
+
+.shadow {
+    pointer-events: none;
+}
+
 text {
-    fill: #999999;
+    fill: #00000066; /*#999999;*/
     font-family: 'Cormorant Garamond', serif;
     text-anchor: middle;
     text-transform: uppercase;
@@ -121,6 +213,7 @@ text {
     border-radius: 0 0 4px 4px;
     font-size: 14px;
     padding: 1px 1em;
+    backdrop-filter: blur(5px);
 
     /* slide down/up animation */
     /*transform-origin: top;
@@ -146,6 +239,18 @@ text {
     box-shadow: 0 3px 3px 1px #00000033;
 }
 
+.tooltip .flag img {
+    margin-top: 8px;
+    height: 75px;
+    filter: drop-shadow(0 3px 3px #00000033);
+}
+.tooltip .flag.shape-vertical_rectangular img {
+    height: 125px;
+}
+.tooltip .flag.shape-double_pennon img {
+    height: 100px;
+}
+
 .tooltip .language-name {
     font-family: 'Open Sans', serif;
     font-size: 16px;
@@ -153,6 +258,22 @@ text {
     text-align: center;
     text-transform: uppercase;
     padding: 6px 1em 0 1em;
+}
+
+.tooltip .region-name {
+    font-family: 'Open Sans', serif;
+    font-size: 12px;
+    font-weight: bold;
+    text-align: center;
+    text-transform: uppercase;
+    padding: 4px 1em 4px 1em;
+    border-bottom: 1px solid #E3D5C8;
+}
+.tooltip .region-name:last-child {
+    border-bottom: none;
+}
+.tooltip .region-name .region-quarterprefix {
+    color: #ababab;
 }
 
 .tooltip .language-code, .tooltip .language-family-name, .tooltip .script-name {

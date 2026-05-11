@@ -41,10 +41,10 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
             var textColor = getContrastingTextColor(group.color);
             var tooltipStyle = `.tooltip.g${group.id} .state-name .territory-name { background-color: #${group.color}; color: ${textColor}; } .tooltip.g${group.id} .state-name .country-name { background-color: #${group.color}7F; color: ${textColor}; } .tooltip.g${group.id} .arrow { border-bottom-color: #${group.color}; } .tooltip.g${group.id} .details { border-color: #${group.color}; }`;
 
-            var labelColor = pSBC(0.5, `#${group.color}`, '#000000');
-            var labelStyle = `.active-g${group.id} text.g${group.id} { fill: ${labelColor}; }`;
+            //var labelColor = pSBC(0.5, `#${group.color}`, '#000000');
+            //var labelStyle = `.active-g${group.id} text.g${group.id} { fill: ${labelColor}; }`;
 
-            return `${activeGroupStyle} ${activeSubGroupStyle} ${activeTerritoryStyle} ${tooltipStyle} ${labelStyle}`;
+            return `${activeGroupStyle} ${activeSubGroupStyle} ${activeTerritoryStyle} ${tooltipStyle}`;//  ${labelStyle}
         }).join('\n');
     }, [groups]);
 
