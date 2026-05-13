@@ -6,7 +6,9 @@ import {Inertia} from "@inertiajs/inertia";
 export default function Globe({ aspect, cultures, groups, country }) {
     const [currentAspect, setCurrentAspect] = useState(aspect || '');
     // sync whenever the server-provided aspect changes (Inertia visit may update props)
-    useEffect(() => setCurrentAspect(aspect || ''), [aspect]);
+    useEffect(() => setCurrentAspect(aspect), [aspect]);
+    const currentAspectRef = useRef(currentAspect);
+    useEffect(() => { currentAspectRef.current = currentAspect; }, [currentAspect]);
 
     const [currentCountrySlug, setCurrentCountrySlug] = useState(country?.slug || '');
     useEffect(() => setCurrentCountrySlug(country?.slug || ''), [country]);
@@ -24,6 +26,8 @@ export default function Globe({ aspect, cultures, groups, country }) {
     const rotationRef = useRef([0, -30, 0]);
     const scaleRef = useRef(1);
 
+    const maxScale = 10;
+
     const territoriesById = useMemo(() => new Map(territories?.map(territory => [territory.properties.id, territory])), [territories]);
     const culturesById = useMemo(() => new Map(cultures.map(culture => [culture.id, culture])), [cultures]);
     const groupsById = useMemo(() => new Map(groups.map(group => [group.id, group])), [groups]);
@@ -39,6 +43,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
     const hoveredTerritory = useMemo(() => territoriesById.get(hoveredId)?.properties, [hoveredId, territoriesById]);
     const hoveredCulture = useMemo(() => culturesById.get(hoveredId), [hoveredId, culturesById]);
     const hoveredGroups = useMemo(() => getGroupIds(hoveredCulture).map(groupId => groupsById.get(groupId)), [hoveredCulture, groupsById]);
+    const hoveredSubGroups = useMemo(() => hoveredCulture?.subGroups.flatMap(subGroupId => groupsById.get(groupIdsBySubGroupId.get(subGroupId)).subGroups.filter(subGroup => subGroup.id === subGroupId)) ?? [], [hoveredCulture, groupsById, groupIdsBySubGroupId]);
 
     // build country list once
     const countries = useMemo(() => {
@@ -103,7 +108,9 @@ export default function Globe({ aspect, cultures, groups, country }) {
         }
 
         function getBaseScale(width, height) {
-            return Math.min(width, height) / 2.2;
+            const viewportWidth = window.innerWidth;
+            const viewportHeight = window.innerHeight;
+            return Math.min(viewportWidth, viewportHeight) / 2.2;
         }
 
         const projection = getInitialProjection();
@@ -111,8 +118,8 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
         const path = d3.geoPath(projection);
 
-        if (!svg.select('circle').node()) {
-            svg.append('circle').attr('fill', 'white');
+        if (!svg.select('.background').node()) {
+            svg.append('circle').attr('class', 'background').attr('fill', 'white');
         }
 
         if (!svg.select('.graticules').node()) {
@@ -142,7 +149,8 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
                         const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
                         const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
-                        return `territory ${groupClasses} ${subGroupClasses}`;
+                        const currentClass = data.properties.slug === currentCountrySlug ? 'current' : '';
+                        return `territory ${groupClasses} ${subGroupClasses} ${currentClass}`;
                     })
                     .attr('d', path)
                     //.style('opacity', 1)
@@ -166,7 +174,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
                     .on('click', function(event, data) {
                         const slug = data.properties.slug;
                         setCurrentCountrySlug(slug);
-                        const mapSegment = currentAspect ? `/on/map/${currentAspect}` : '';
+                        const mapSegment = currentAspectRef.current != 'countries' ? `/on/globe/with/${currentAspectRef.current}` : '';
                         const url = `/explore/country/${slug}${mapSegment}`;
                         Inertia.get(url, {}, { preserveState: true, preserveScroll: true, only: ["country"] });
                         event.stopPropagation();
@@ -191,16 +199,25 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
                         const groupClasses = groupIds.map(groupId => 'g' + groupId).join(' ');
                         const subGroupClasses = subGroupIds.map(subGroupId => 'sg' + subGroupId).join(' ');
-                        return `territory ${groupClasses} ${subGroupClasses}`;
+                        const currentClass = data.properties.slug === currentCountrySlug ? 'current' : '';
+                        return `territory ${groupClasses} ${subGroupClasses} ${currentClass}`;
                     }
                 ),
                 // EXIT
                 exit => exit.remove());
 
+        /*if (!svg.select('.current-country-overlay').node()) {
+            svg.append('use').attr('class', 'current-country-overlay').attr('href', '#current').attr('fill', 'none');
+        }*/
+        svg.selectAll("path.current-territory")
+            .data(territories.filter(territory => territory.properties.slug === currentCountrySlug), data => data.properties.id)
+            .join("path")
+            .attr('class', 'current-territory');
+
         // Sort features by area (priority)
-        const featuresSorted = [...territories].sort(
+        const featuresSorted = [...territories.filter(territory => territory.properties.slug === currentCountrySlug), ...[...territories.filter(territory => territory.properties.slug !== currentCountrySlug)].sort(
             (a, b) => d3.geoArea(b) - d3.geoArea(a)
-        );
+        )];
 
         // LABEL INIT
         const labelLayer = svg.select('.labels').node() ? svg.select('.labels') : svg.append('g').attr('class', 'labels');
@@ -214,7 +231,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
                 const id = data.properties.id;
                 const culture = culturesById.get(id);
                 if (!culture) {
-                    return 'territory';
+                    return 'label';
                 }
 
                 const subGroupIds = culture.subGroups;
@@ -225,9 +242,23 @@ export default function Globe({ aspect, cultures, groups, country }) {
                 return `label ${groupClasses} ${subGroupClasses}`;
             });
 
+        if (!svg.select('.shadow').node()) {
+            // svg defs: radial gradient + subtle drop shadow for spherical look
+            const defs = svg.append('defs');
+            const radial = defs.append('radialGradient').attr('id', 'globeGradient').attr('cx', '35%').attr('cy', '30%').attr('r', '75%');
+            radial.append('stop').attr('offset', '0%').attr('stop-color', '#ffffff').attr('stop-opacity', 0);
+            //radial.append('stop').attr('offset', '85%').attr('stop-color', '#ffffff').attr('stop-opacity', 0.1);
+            radial.append('stop').attr('offset', '100%').attr('stop-color', '#000000').attr('stop-opacity', 0.1);
+
+            //const filter = defs.append('filter').attr('id', 'globeDrop').attr('x', '-50%').attr('y', '-50%').attr('width', '200%').attr('height', '200%');
+            //filter.append('feDropShadow').attr('dx', 0).attr('dy', 12).attr('stdDeviation', 14).attr('flood-color', '#000').attr('flood-opacity', 0.22);
+
+            svg.append('circle').attr('class', 'shadow').attr('fill', 'url(#globeGradient)');
+        }
+
         // Zoom
         const zoom = d3.zoom()
-            .scaleExtent([1, 8])
+            .scaleExtent([1, maxScale])
             .on("zoom", (event) => {
                 scaleRef.current = event.transform.k;
                 render();
@@ -315,10 +346,11 @@ export default function Globe({ aspect, cultures, groups, country }) {
                     const [[x0, y0], [x1, y1]] = path.bounds(d);
                     const area = (x1 - x0) * (y1 - y0);
 
-                    /*if (area < 100) {
+                    const maxCutoffArea = Math.min(height, width);
+                    if (area < maxCutoffArea + (maxCutoffArea - scaleRef.current * maxCutoffArea) / (maxScale - 1)) {
                         el.style("opacity", 0);
                         return;
-                    }*/
+                    }
 
                     const fontSize = Math.max(12, Math.min(20, (area * 2 / 5000) + 12));
 
@@ -401,7 +433,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
             tooltip.style.visibility = 'visible';
             tooltip.style.opacity = '1';
             tooltip.setAttribute('aria-hidden', 'false');
-            console.log('show tooltip');
+            //console.log('show tooltip');
 
             moveTooltip(tooltip, event);
         }
@@ -519,6 +551,45 @@ export default function Globe({ aspect, cultures, groups, country }) {
             inertiaFrame = requestAnimationFrame(step);
         }
 
+        function expand() {
+            stopInertia();
+
+            const heightInVh = country ? 34 : 100;
+            const heightInterp = d3.interpolate(heightInVh, 100);
+
+            const duration = 1250;
+            const start = performance.now();
+
+            function animate(now) {
+                //console.log(now);
+                const t = Math.min(1, (now - start) / duration);
+                //console.log('t = ', t);
+
+                if (t > 0) {
+                    containerRef.current.style.height = `${heightInterp(t)}vh`;
+
+                    render();
+
+                    if (t === 1) {
+                        svg.call(
+                            zoom.transform,
+                            d3.zoomIdentity.scale(scaleRef.current)
+                        );
+
+                        containerRef.current.style.removeProperty('height');
+                        isAnimating = false;
+                    }
+                }
+
+                if (t < 1) {
+                    requestAnimationFrame(animate);
+                }
+            }
+
+            isAnimating = true;
+            requestAnimationFrame(animate);
+        }
+
         let isAnimating = false;
 
         // --- Focus logic (shared by click + dropdown) ---
@@ -550,7 +621,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
             const dx = x1 - x0;
             const dy = y1 - y0;
 
-            const targetK = Math.max(1, Math.min(8, Math.min(width / dx, targetHeight / dy) * 0.8));// / baseScale;
+            const targetK = Math.max(1, Math.min(maxScale, Math.min(width / dx, targetHeight / dy) * 0.8));// / baseScale;
 
             const startRotation = rotationRef.current;
             const rotateInterp = d3.interpolate(startRotation, targetRotation);
@@ -587,7 +658,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
                         containerRef.current.style.removeProperty('height');
                         //setContainerHeight(34);
-                        //console.log('number of frames', ++numFrames);
+                        console.log('number of frames', ++numFrames);
                         isAnimating = false;
 
                         /*const mapSegment = currentAspect ? `/on/map/${currentAspect}` : '';
@@ -623,7 +694,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
             const dx = x1 - x0;
             const dy = y1 - y0;
 
-            const k = Math.max(1, Math.min(8, Math.min(width / dx, height / dy) * 0.8));// / baseScale;
+            const k = Math.max(1, Math.min(maxScale, Math.min(width / dx, height / dy) * 0.8));// / baseScale;
 
             rotationRef.current = targetRotation;
             scaleRef.current = k;
@@ -653,13 +724,20 @@ export default function Globe({ aspect, cultures, groups, country }) {
             render();
 
             // map already rendered
-            console.log(currentCountrySlug, previousCountrySlugRef.current);
-            if (currentCountrySlug && currentCountrySlug != previousCountrySlugRef.current) { // use currentCountrySlug (easier to track in React state) rather than country prop directly, to avoid unnecessary focus if country object reference changes without actual country change)
-                // if country is not the same as previousCountry then focusCountry
-                // previousCountry will be saved in ref
-                console.log('animating to country ', currentCountrySlug);
-                focusCountry(territoriesBySlug.get(currentCountrySlug));
-                previousCountrySlugRef.current = currentCountrySlug;
+            //console.log(currentCountrySlug, previousCountrySlugRef.current);
+            if (currentCountrySlug) { // use currentCountrySlug (easier to track in React state) rather than country prop directly, to avoid unnecessary focus if country object reference changes without actual country change)
+                if (currentCountrySlug != previousCountrySlugRef.current) {
+                    // if country is not the same as previousCountry then focusCountry
+                    // previousCountry will be saved in ref
+                    //console.log('animating to country ', currentCountrySlug);
+                    focusCountry(territoriesBySlug.get(currentCountrySlug));
+                    previousCountrySlugRef.current = currentCountrySlug;
+                }
+            } else {
+                if (previousCountrySlugRef.current != null) {
+                    expand();
+                    previousCountrySlugRef.current = null;
+                }
             }
         }
 
@@ -681,9 +759,9 @@ export default function Globe({ aspect, cultures, groups, country }) {
     function handleAspectChange(event) {
         const next = event.target.value || '';
         setCurrentAspect(next);
-        let url = next ? `/explore/map/${next}` : '/explore/map';
+        let url = next != 'countries' ? `/explore/globe/with/${next}` : '/explore/globe';
         if (currentCountrySlug) {
-            const mapSegment = next ? `/on/map/${next}` : '';
+            const mapSegment = next ? `/on/globe/with/${next}` : '';
             url = `/explore/country/${currentCountrySlug}${mapSegment}`;
         }
 
@@ -695,9 +773,16 @@ export default function Globe({ aspect, cultures, groups, country }) {
     function handleSelect(e) {
         const slug = e.target.value;
         setCurrentCountrySlug(slug);
-        const mapSegment = currentAspect ? `/on/map/${currentAspect}` : '';
+        const mapSegment = currentAspect != 'countries' ? `/on/globe/with/${currentAspect}` : '';
         const url = `/explore/country/${slug}${mapSegment}`;
         Inertia.get(url, {}, { preserveState: true, preserveScroll: true, only: ["country"] });
+    }
+
+    function handleExpand(event) {
+        setCurrentCountrySlug(null);
+        const mapSegment = currentAspect != 'countries' ? `/with/${currentAspect}` : '';
+        const url = `/explore/globe`;
+        Inertia.get(url, {}, { preserveState: true, preserveScroll: true, only: [] });
     }
 
     // height: `${100 - progress * 66}vh`,
@@ -712,9 +797,10 @@ export default function Globe({ aspect, cultures, groups, country }) {
                     <div className="aspect-switcher">
                         <label htmlFor="aspect-select">by </label>
                         <select id="aspect-select" aria-label="Map view" value={currentAspect} onChange={handleAspectChange}>
-                            <option value="">Map</option>
+                            <option value="countries">Countries</option>
                             <option value="regions">Regions</option>
                             <option value="languages">Languages</option>
+                            <option value="scripts">Scripts</option>
                         </select>
                     </div>
                     {/* culture selector
@@ -728,23 +814,29 @@ export default function Globe({ aspect, cultures, groups, country }) {
                         </select>
                     </div>*/}
                 </div>
-                <select
-                    onChange={handleSelect}
-                    value={currentCountrySlug}
-                    style={{position: "absolute", top: 10, left: 10, zIndex: 1}}
-                >
-                    <option value="" disabled>Select a country...</option>
-                    {countries.map(c => (
-                        <option key={c.name} value={c.slug}>{c.name}</option>
-                    ))}
-                </select>
+                <div className="territory-lookup">
+                    <label htmlFor={"territory-select"}>Look for a territory</label>
+                    <div className={"territory-switcher"}>
+                        <select
+                            id={"territory-select"}
+                            onChange={handleSelect}
+                            value={currentCountrySlug}
+                        >
+                            {countries.map(c => (
+                                <option key={c.name} value={c.slug}>{c.name}</option>
+                            ))}
+                        </select>
+                    </div>
+                    <button onClick={handleExpand}>Expand</button>
+                </div>
 
                 <svg ref={svgRef} style={{width: "100%", height: "100%"}}/>
             </div>
 
-            <Tooltip ref={tooltipRef} territory={hoveredTerritory} culture={hoveredCulture} groups={hoveredGroups}/>
+            <Tooltip ref={tooltipRef} territory={hoveredTerritory} culture={hoveredCulture} aspect={aspect} groups={hoveredGroups} subGroups={hoveredSubGroups}/>
 
-            <div style={{flex: 1, background: "#f5f5f5"}}>
+            <div className={'almanach'} style={{flex: 1, background: "#f5f5f5"}}>
+                <h1>{country?.slug}</h1>
                 <p style={{margin: "0 auto", padding: "2rem", width: "500px"}}>
                     Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nunc eget commodo elit, id vulputate nulla.
                     Maecenas sed massa ultrices nulla tempor scelerisque sit amet eget ipsum. Vestibulum vel mauris a
