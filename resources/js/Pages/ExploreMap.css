@@ -1,5 +1,12 @@
 html, body {
     background: rgb(227,213,200);
+    /*font-size: 1.2vmin;*/
+    font-family: "Open Sans", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 400;
+    font-style: normal;
+    font-variation-settings:
+        "wdth" 100;
     color: rgb(37, 45, 40);
     height: 100vh;
     margin: 0;
@@ -15,7 +22,7 @@ html, body {
     text-transform: uppercase;
     font-family: 'Cormorant Garamond', serif;
     font-weight: 700;
-    font-size: 5em;
+    font-size: 5rem;
     line-height: .9em;
 }
 .title h1 em {
@@ -72,8 +79,8 @@ select::picker-icon {
     content: url("/resources/graphics/caret.svg");
     color: #252D28;
     width: 0.6em;
-    position: relative;
-    top: -0.1em;
+    /*position: relative;
+    top: 0.5em;*/
     /*transition: 0.4s rotate;*/
 }
 /*select:open::picker-icon {
@@ -121,13 +128,32 @@ select option::checkmark {
     height: 34vh;
 }
 
+.expand {
+    position: relative;
+    border-top: 1px solid rgb(158, 102, 44);
+}
+
+.expand button {
+    background: rgb(158, 102, 44);
+    padding: 0 1rem;
+    text-transform: uppercase;
+    color: rgb(245, 245, 245);
+    border-bottom-right-radius: .5rem;
+    border-bottom-left-radius: .5rem;
+    font-family: 'Open Sans', serif;
+    font-weight: bold;
+    position: absolute;
+    top: 0;
+    right: 1rem;
+}
+
 .almanach {
     display: none;
 }
 
-.territory-details .almanach {
+/*.territory-details .almanach {
     display: block;
-}
+}*/
 
 .territory {
     fill: #EBF3F9;
@@ -159,13 +185,36 @@ select option::checkmark {
 
 text {
     fill: #00000066; /*#999999;*/
-    font-family: 'Cormorant Garamond', serif;
+    font-family: "Cormorant Garamond", serif;
+    font-optical-sizing: auto;
+    font-weight: 700;
+    font-style: normal;
+    font-variation-settings:
+        "wdth" 100;
     text-anchor: middle;
     text-transform: uppercase;
     letter-spacing: 0.3em;
     transition: opacity 0.3s ease;
 }
 
+
+/*.cormorant-garamond-<uniquifier> {
+                         font-family: "Cormorant Garamond", serif;
+                         font-optical-sizing: auto;
+                         font-weight: <weight>;
+                         font-style: normal;
+                     }*/
+/*// <weight>: Use a value from 300 to 800
+// <uniquifier>: Use a unique and descriptive class name
+
+.open-sans-<uniquifier> {
+  font-family: "Open Sans", sans-serif;
+  font-optical-sizing: auto;
+  font-weight: <weight>;
+  font-style: normal;
+  font-variation-settings:
+    "wdth" 100;
+}*/
 .tooltip {
     position: relative;
     pointer-events: none;
@@ -192,7 +241,12 @@ text {
 }
 
 .tooltip .state-name {
-    font-family: 'Cormorant Garamond', serif;
+    font-family: "Cormorant Garamond", serif;
+    font-optical-sizing: auto;
+    font-weight: 700;
+    font-style: normal;
+    font-variation-settings:
+        "wdth" 100;
     text-transform: uppercase;
     text-align: center;
     border-radius: 4px;
@@ -205,6 +259,10 @@ text {
     border-radius: 4px 4px 0 0;
     font-size: 20px;
     padding: 4px 1em;
+}
+
+.tooltip .state-name:not(:has(.country-name)) .territory-name {
+    border-radius: 4px;
 }
 
 .tooltip .state-name .country-name {
@@ -277,9 +335,8 @@ text {
 }
 
 .tooltip .language-code, .tooltip .language-family-name, .tooltip .script-name {
-    font-family: 'Open Sans', serif;
     font-size: 10px;
-    /*font-weight: bold;*/
+    font-weight: bold;
     text-transform: uppercase;
 }
 
@@ -295,7 +352,7 @@ text {
     background: #E3D5C8;
 }
 
-.tooltip .language-family-name {
+.tooltip .language-family-names {
     float: left;
     padding: 4px 8px;
 }

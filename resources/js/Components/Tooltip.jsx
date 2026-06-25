@@ -24,6 +24,8 @@ const Tooltip = forwardRef(function Tooltip({ territory, culture, aspect, groups
             <div className="details">
                 <div className="region-name">{[...new Set(subGroups.map(subGroup => subGroup.name))].sort().join(", ")}</div>
                 <div className="region-name"><span className={"region-quarterprefix"}>{subGroups[0]?.quarterName?.replace(groups[0].name, '').trimEnd()}</span> {[...new Set(groups.map(group => group.name))].sort().join(", ")}</div>
+                <div className="region-name">{groups[0]?.continentName}</div>
+                <div className="region-name">{[...new Set(groups.map(group => group.landmassName))].sort().join(", ")}</div>
             </div>
         ) : null}
         {aspect == 'languages' && culture?.languoid?.name ? (
@@ -31,7 +33,7 @@ const Tooltip = forwardRef(function Tooltip({ territory, culture, aspect, groups
                 <div className="language-name">{culture.languoid?.name}</div>
                 <div className="language-code">{culture.languoid?.code}</div>
                 <div className="footer">
-                    <div className="language-family-name">{[...new Set(groups.map(group => group.name))].sort().join(", ")}</div>
+                    <div className="language-family-names">{[...new Set(groups.map(group => group.name))].sort().map((groupName, index) => (<div className="language-family-name">{groupName}</div>))}</div>
                     <div className="script-name">{culture.script}</div>
                 </div>
             </div>

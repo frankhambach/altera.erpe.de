@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from "react";
 import * as d3 from "d3";
 import Tooltip from "@/Components/Tooltip";
 import {Inertia} from "@inertiajs/inertia";
+import Almanach from "@/Components/Almanach";
 
 export default function Globe({ aspect, cultures, groups, country }) {
     const [currentAspect, setCurrentAspect] = useState(aspect || '');
@@ -761,7 +762,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
         setCurrentAspect(next);
         let url = next != 'countries' ? `/explore/globe/with/${next}` : '/explore/globe';
         if (currentCountrySlug) {
-            const mapSegment = next ? `/on/globe/with/${next}` : '';
+            const mapSegment = next != 'countries' ? `/on/globe/with/${next}` : '';
             url = `/explore/country/${currentCountrySlug}${mapSegment}`;
         }
 
@@ -779,10 +780,10 @@ export default function Globe({ aspect, cultures, groups, country }) {
     }
 
     function handleExpand(event) {
-        setCurrentCountrySlug(null);
+        setCurrentCountrySlug('');
         const mapSegment = currentAspect != 'countries' ? `/with/${currentAspect}` : '';
         const url = `/explore/globe`;
-        Inertia.get(url, {}, { preserveState: true, preserveScroll: true, only: [] });
+        Inertia.get(url, {}, { preserveState: true, preserveScroll: true, only: ["country"] });
     }
 
     // height: `${100 - progress * 66}vh`,
@@ -827,79 +828,14 @@ export default function Globe({ aspect, cultures, groups, country }) {
                             ))}
                         </select>
                     </div>
-                    <button onClick={handleExpand}>Expand</button>
                 </div>
 
                 <svg ref={svgRef} style={{width: "100%", height: "100%"}}/>
             </div>
 
             <Tooltip ref={tooltipRef} territory={hoveredTerritory} culture={hoveredCulture} aspect={aspect} groups={hoveredGroups} subGroups={hoveredSubGroups}/>
-
-            <div className={'almanach'} style={{flex: 1, background: "#f5f5f5"}}>
-                <h1>{country?.slug}</h1>
-                <p style={{margin: "0 auto", padding: "2rem", width: "500px"}}>
-                    Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nunc eget commodo elit, id vulputate nulla.
-                    Maecenas sed massa ultrices nulla tempor scelerisque sit amet eget ipsum. Vestibulum vel mauris a
-                    velit finibus lobortis vel quis ipsum. Donec consectetur sapien est, ut aliquam mi pretium vitae.
-                    Nam ornare turpis eu velit eleifend bibendum. Donec congue pretium sem hendrerit malesuada. Ut ut
-                    lectus aliquet diam ultrices mollis. Fusce ac accumsan dui, eu lacinia velit. Lorem ipsum dolor sit
-                    amet, consectetur adipiscing elit. Cras facilisis posuere sapien, eu ullamcorper elit semper sit
-                    amet. In id viverra tellus. Class aptent taciti sociosqu ad litora torquent per conubia nostra, per
-                    inceptos himenaeos. Cras finibus, justo ac aliquam mattis, nibh erat ullamcorper lectus, ac auctor
-                    lorem odio ut lacus. Suspendisse euismod ex a nisl volutpat congue.
-
-                    Nulla congue odio et nulla luctus, eget posuere lorem tempus. In mollis, nibh at sollicitudin
-                    suscipit, leo dolor maximus purus, vitae ornare nunc tortor aliquet nisl. Proin id rutrum turpis,
-                    sed rhoncus metus. Curabitur sed metus eros. Ut mattis eleifend lectus id dignissim. Aliquam erat
-                    volutpat. Aliquam in elit nulla. Donec accumsan ante magna, ut iaculis leo congue nec. Proin
-                    convallis massa id ex porttitor varius.
-
-                    Maecenas rhoncus dictum varius. Pellentesque nec neque eget massa porttitor mollis sit amet quis
-                    dui. Nulla vitae sapien id dolor mattis bibendum. Vivamus nec porta ante, eu vestibulum eros. Fusce
-                    sagittis dictum nibh in malesuada. Mauris non odio quis erat facilisis fringilla sit amet eu odio.
-                    Pellentesque at tempus massa. Phasellus quis turpis nisl. Aenean luctus egestas efficitur. Duis
-                    congue massa quis tellus congue egestas.
-
-                    Aenean quis finibus nisi. Vivamus posuere accumsan orci, sit amet posuere urna cursus at. Fusce a
-                    quam ipsum. Proin id neque ipsum. Aenean nec auctor massa. Nam vel mi non turpis consequat molestie.
-                    Pellentesque fringilla purus vel libero laoreet ullamcorper. Etiam aliquet viverra semper. Nullam
-                    non sagittis est. Integer luctus eros quis tristique ornare. Suspendisse ullamcorper leo non mattis
-                    rhoncus. Etiam posuere at turpis sit amet efficitur.
-
-                    Proin nec dui neque. Mauris finibus malesuada ipsum, quis facilisis sem laoreet quis. Lorem ipsum
-                    dolor sit amet, consectetur adipiscing elit. Donec at nulla tellus. Vestibulum cursus rhoncus
-                    feugiat. Donec vel dui vel urna sagittis convallis. Nulla facilisi. Etiam rutrum urna eget eros
-                    rhoncus, at pellentesque metus malesuada. In nibh leo, efficitur sed accumsan id, varius at turpis.
-                    Fusce gravida vehicula enim, vel rhoncus ligula faucibus ac. Aenean lacus dolor, fermentum et diam
-                    sit amet, ullamcorper lobortis nibh.
-
-                    Maecenas porttitor arcu vel augue venenatis condimentum. Aliquam vel sem in est vehicula hendrerit
-                    tincidunt sit amet mauris. Suspendisse maximus leo sit amet lorem aliquet, ac viverra tellus luctus.
-                    In hac habitasse platea dictumst. Mauris iaculis augue convallis ultrices viverra. Praesent vitae
-                    sagittis felis. Pellentesque porta molestie odio tempus hendrerit. Nulla dictum, sem vitae rhoncus
-                    commodo, metus massa congue nunc, ornare pulvinar nunc diam id felis. Class aptent taciti sociosqu
-                    ad litora torquent per conubia nostra, per inceptos himenaeos. Suspendisse bibendum mauris elit, sed
-                    efficitur nibh pretium ut. Praesent non purus quis tellus eleifend venenatis. Phasellus condimentum,
-                    nisl ut ornare tincidunt, erat felis condimentum turpis, ut porta augue tortor fermentum dui.
-                    Praesent vehicula, lacus at accumsan iaculis, eros orci porta odio, quis vehicula odio justo
-                    vulputate nisi. Cras pellentesque dolor ac mauris varius, in rhoncus urna tincidunt.
-
-                    Cras nulla turpis, iaculis quis malesuada ac, interdum ac neque. Maecenas commodo porta rutrum. Duis
-                    ut lectus laoreet justo accumsan fringilla tempus quis lorem. Suspendisse euismod orci in libero
-                    semper vehicula. Curabitur nec dui vitae magna tincidunt tristique non tincidunt nisl. Vivamus eu
-                    lectus vulputate, commodo quam at, fermentum magna. Morbi non sapien non libero dapibus egestas eget
-                    at ex. Cras ac efficitur orci. Suspendisse sem turpis, pharetra eget rhoncus in, accumsan et orci.
-                    Suspendisse lobortis nulla et dui efficitur, vitae blandit ex congue.
-
-                    Vivamus lobortis velit nec velit rhoncus, non porttitor sapien pharetra. Ut mi mi, sodales sit amet
-                    urna ut, eleifend maximus sem. Nulla dignissim vel dui in porta. Aenean malesuada diam at consequat
-                    feugiat. Nulla vel justo fringilla nulla tempus tincidunt. In placerat nibh elit, ut finibus magna
-                    ultricies sed. Ut enim lectus, lacinia vitae velit nec, condimentum aliquet ex. Aliquam viverra,
-                    purus vitae placerat viverra, mauris est tempor dolor, at accumsan leo lorem sed magna. Class aptent
-                    taciti sociosqu ad litora torquent per conubia nostra, per inceptos himenaeos. Pellentesque in lorem
-                    quam. Sed nibh massa, cursus at sapien sit amet, fermentum feugiat tellus.
-                </p>
-            </div>
+            {country != null ? <div className={"expand"}><button onClick={handleExpand}>Expand</button></div> : null}
+            {country != null ? <Almanach country={country}/> : null}
         </div>
     );
 }

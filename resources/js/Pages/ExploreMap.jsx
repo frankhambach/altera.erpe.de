@@ -164,8 +164,10 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
     return (
         <>
             <Head>
+                <link rel="preconnect" href="https://fonts.googleapis.com"/>
+                <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin/>
                 <link
-                    href="https://fonts.googleapis.com/css2?family=Caudex&family=Cormorant+Garamond:wght@700&family=Open+Sans:wght@700&family=Questrial&display=swap"
+                    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300..700;1,300..700&family=Open+Sans:ital,wght@0,300..800;1,300..800&display=swap"
                     rel="stylesheet"/>
             </Head>
             {/* Inject group styles via React rather than mutating the head with D3 */}

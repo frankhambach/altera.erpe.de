@@ -1,0 +1,114 @@
+.almanach {
+    display: grid;
+    grid-template: "overview country country-otl" auto
+                   "overview language language-otl" auto
+                   "overview script script-otl" 1fr / 15% 42.5% 42.5%;
+}
+
+.almanach h1 {
+    font-family: 'Cormorant Garamond', serif;
+    font-weight: 700;
+    font-size: 2.5rem;
+    line-height: .9em;
+    margin: 1rem 0;
+}
+
+
+.almanach p {
+    margin: 1rem 0;
+}
+
+.almanach .overview {
+    grid-area: overview;
+    padding: 0 1rem;
+}
+
+.almanach .country {
+    grid-area: country;
+    font-family: 'Cormorant Garamond', serif;
+    font-weight: 500;
+    font-size: 1.1rem;
+}
+
+.almanach .country-otl {
+    background: rgb(227,213,200);
+}
+
+.almanach .language {
+    grid-area: language;
+    font-family: 'Cormorant Garamond', serif;
+    font-weight: 500;
+    font-size: 1.1rem;
+}
+
+.almanach .language-otl {
+    background: rgb(227,213,200);
+    font-size: .9rem;
+}
+
+.almanach .script {
+    grid-area: script;
+}
+
+.almanach .script-otl {
+    background: rgb(227,213,200);
+}
+
+.almanach .language-otl {
+    display: grid;
+    grid-template: "wikipedia data" auto / 1fr 1fr;
+    grid-gap: 1rem;
+    padding: 0 1rem;
+}
+
+.almanach .language-otl .wikipedia {
+    grid-area: wikipedia;
+}
+
+table {
+    grid-area: data;
+    align-self: start;
+    margin: 1rem 0;
+}
+table tr {
+    border-bottom: 1px solid rgb(158, 102, 44);
+    border-top: 1px solid rgb(158, 102, 44);
+}
+table tr th {
+    text-transform: uppercase;
+    vertical-align: top;
+    text-align: start;
+    font-weight: bold;
+    width: 50%;
+    padding: .1rem 0;
+    font-size: .9rem;
+}
+table tr td {
+    width: 50%;
+    padding: .1rem 0;
+    font-size: .9rem;
+}
+table tr .unescoStatus, table tr .ethnologueStatus {
+    font-size: .9rem;
+}
+table tr td a {
+    color: rgb(37, 45, 40);
+}
+table tr td a:hover {
+    text-decoration: underline;
+}
+
+.almanach .flag {
+    container-type: inline-size;
+}
+.almanach .flag img {
+    margin-top: 8px;
+    height: 50cqw;/* 150px;*/
+    filter: drop-shadow(0 3px 3px #00000033);
+}
+.almanach .flag.shape-vertical_rectangular img {
+    height: 83.3cqw; /* 250px;*/
+}
+.almanach .flag.shape-double_pennon img {
+    height: 66.6cqw; /*200px;*/
+}
