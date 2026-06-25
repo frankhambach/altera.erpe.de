@@ -8,7 +8,7 @@ class Languoid extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'slug'];
+    protected $fillable = ['name', 'slug', 'family_languoid_id', 'genus_languoid_id'];
 
     protected $with = ['source'];
 
@@ -20,6 +20,16 @@ class Languoid extends Model
     public function cultures()
     {
         return $this->hasMany(Culture::class);
+    }
+
+    public function family()
+    {
+        return $this->belongsTo(Languoid::class, 'family_languoid_id');
+    }
+
+    public function genus()
+    {
+        return $this->belongsTo(Languoid::class, 'genus_languoid_id');
     }
 
     public function parents()

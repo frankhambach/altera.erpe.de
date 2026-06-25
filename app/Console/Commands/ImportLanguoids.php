@@ -66,6 +66,7 @@ class ImportLanguoids extends Command
         $this->readLanguoids($spreadsheet);
         $this->consolidateLanguoids($this->languoids->where(fn ($languoid) => $languoid->parents()->count() == 0)->sortBy('name'));
         $this->readFamilyLanguoids($spreadsheet);
+        $this->populateFamilyAndGenusRelationships();
         //$this->writeLanguoids();
 
         return Command::SUCCESS;
@@ -322,6 +323,78 @@ class ImportLanguoids extends Command
         }
 
         return $value;
+    }
+
+    private function populateFamilyAndGenusRelationships(): void
+    {
+        // For each languoid determine unique family (root ancestor with no parents) and genus (the ancestor one level below the family)
+        foreach (Languoid::all() as $languoid) {
+            // default to nulls
+            $familyId = null;
+            $genusId = null;
+
+            // if the languoid has no parents it's a family itself
+            if ($languoid->parents()->count() == 0) {
+                $languoid->family_languoid_id = null;
+                $languoid->genus_languoid_id = null;
+                $languoid->save();
+
+                continue;
+            }
+
+            $current = $languoid;
+            $path = [];
+            $ambiguous = false;
+
+            while (true) {
+                $parents = $current->parents()->get();
+                if ($parents->count() != 1) {
+                    $ambiguous = true;
+                    break;
+                }
+
+                $parent = $parents->first();
+                $path[] = $parent;
+
+                if ($parent->parents()->count() == 0) {
+                    // found unique family root
+                    break;
+                }
+
+                $current = $parent;
+            }
+
+            if ($ambiguous) {
+                // leave family/genus null for ambiguous cases (creoles or multiple parentage)
+                if ($languoid->family_languoid_id || $languoid->genus_languoid_id) {
+                    $languoid->family_languoid_id = null;
+                    $languoid->genus_languoid_id = null;
+                    $languoid->save();
+                }
+
+                continue;
+            }
+
+            if (empty($path)) {
+                continue;
+            }
+
+            $family = end($path);
+            if ($family->parents()->count() != 0) {
+                // did not reach top-level family
+                continue;
+            }
+
+            $familyId = $family->id;
+            if (count($path) >= 2) {
+                $genus = $path[count($path) - 2];
+                $genusId = $genus->id;
+            }
+
+            $languoid->family_languoid_id = $familyId;
+            $languoid->genus_languoid_id = $genusId;
+            $languoid->save();
+        }
     }
 
     private function readCreoleLanguoids(Spreadsheet $spreadsheet, string $sheetName): void

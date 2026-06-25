@@ -36,6 +36,14 @@ return new class extends Migration
             $table->id();
             $table->string('slug');
             $table->string('name');
+            $table->foreignId('family_languoid_id')
+                ->nullable()
+                ->constrained('languoids')
+                ->onDelete('set null');
+            $table->foreignId('genus_languoid_id')
+                ->nullable()
+                ->constrained('languoids')
+                ->onDelete('set null');
             $table->timestamps();
 
             $table->unique(['slug']);
