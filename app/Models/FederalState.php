@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\FederalStateType;
 use App\Support\HasDemonym;
+use App\Support\HasFlag;
 use App\Support\HasGeometry;
 use App\Support\HasName;
 use App\Support\HasOfficialName;
@@ -13,6 +14,7 @@ class FederalState extends Model
 {
     use HasDemonym;
     use HasFactory;
+    use HasFlag;
     use HasGeometry;
     use HasName;
     use HasOfficialName;
@@ -21,9 +23,7 @@ class FederalState extends Model
         'type' => FederalStateType::class,
     ];
 
-    protected $fillable = ['slug', 'type'];
-
-    protected $with = ['demonym', 'federatedStates', 'name', 'officialName'];
+    protected $fillable = ['capital', 'slug', 'type'];
 
     public function country()
     {

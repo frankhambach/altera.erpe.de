@@ -27,6 +27,7 @@ return new class extends Migration
             $table->id();
             $table->string('slug');
             $table->string('code', 2);
+            $table->string('capital')->nullable();
             $table->enum('type', ['archidistrict', 'codependency', 'interdependency']);
             $table->foreignId('federal_state_id')
                 ->constrained()

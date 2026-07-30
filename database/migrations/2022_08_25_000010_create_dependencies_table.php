@@ -27,6 +27,7 @@ return new class extends Migration
             $table->id();
             $table->string('slug');
             $table->string('code', 2);
+            $table->string('capital')->nullable();
             $table->foreignId('country_id')
                 ->constrained()
                 ->onDelete('restrict');

@@ -8,7 +8,12 @@ class Culture extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['slug'];
+    protected $fillable = ['area', 'population', 'slug'];
+
+    public function epidoxy()
+    {
+        return $this->belongsTo(Epidoxy::class);
+    }
 
     public function languoid()
     {
@@ -18,6 +23,11 @@ class Culture extends Model
     public function script()
     {
         return $this->belongsTo(Script::class);
+    }
+
+    public function sect()
+    {
+        return $this->belongsTo(Sect::class);
     }
 
     public function state()

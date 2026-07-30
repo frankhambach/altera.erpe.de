@@ -2,7 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -26,6 +28,17 @@ class AppServiceProvider extends ServiceProvider
             'region' => 'App\Models\Region',
             'unitary_state' => 'App\Models\UnitaryState',
         ]);
+
+        Model::preventLazyLoading(true);
+        /*DB::listen(function ($query) {
+            dump(
+                $query->sql,
+                [
+                    'bindings' => $query->bindings,
+                    'time' => $query->time,
+                ]
+            );
+        });*/
     }
 
     /**

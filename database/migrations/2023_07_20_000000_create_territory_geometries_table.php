@@ -28,13 +28,18 @@ return new class extends Migration
         Schema::create('territory_geometries', function (Blueprint $table) {
             $table->id();
             $table->enum('resolution', ['high', 'medium', 'low']);
-            $table->multiPolygon('land');
-            $table->multiPolygon('sea')->nullable();
-            $table->multiLineString('land_border')->nullable();
-            $table->multiLineString('sea_border')->nullable();
-            $table->multiLineString('coast')->nullable();
+            $table->multiPolygon('geometry')->nullable();
             $table->morphs('territory');
             $table->timestamps();
         });
+
+        /*Schema::create('territory_border_geometries', function (Blueprint $table) {
+            $table->id();
+            $table->enum('resolution', ['high', 'medium', 'low']);
+            $table->multiLineString('border')->nullable();
+            $table->morphs('first_territory');
+            $table->morphs('second_territory');
+            $table->timestamps();
+        });*/
     }
 };

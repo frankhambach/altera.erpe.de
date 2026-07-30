@@ -36,6 +36,15 @@ return new class extends Migration
             $table->id();
             $table->string('slug');
             $table->string('name');
+            $table->enum('type', ['branch', 'creole', 'dialect', 'family', 'genus', 'lect']);
+            $table->foreignId('family_languoid_id')
+                ->nullable()
+                ->constrained('languoids')
+                ->onDelete('set null');
+            $table->foreignId('genus_languoid_id')
+                ->nullable()
+                ->constrained('languoids')
+                ->onDelete('set null');
             $table->timestamps();
 
             $table->unique(['slug']);
@@ -44,6 +53,7 @@ return new class extends Migration
         Schema::create('languoid_representations', function (Blueprint $table) {
             $table->id();
             $table->binary('color', 3)->nullable();
+            $table->text('narrative')->nullable();
             $table->foreignId('languoid_id')
                 ->constrained()
                 ->onDelete('cascade');
@@ -54,6 +64,7 @@ return new class extends Migration
             $table->id();
             $table->string('name');
             $table->text('notes')->nullable();
+            $table->enum('status', ['unknown', 'safe', 'vulnerable', 'endangered', 'resurging', 'revivable', 'extinct']);
             $table->string('glottolog_code')->nullable();
             $table->string('iso_code', 3)->nullable();
             $table->string('linguasphere_code')->nullable();

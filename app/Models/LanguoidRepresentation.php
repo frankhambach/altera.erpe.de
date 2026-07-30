@@ -8,7 +8,7 @@ class LanguoidRepresentation extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['color', 'languoid_id'];
+    protected $fillable = ['color', 'narrative', 'languoid_id'];
 
     public function languoid()
     {
