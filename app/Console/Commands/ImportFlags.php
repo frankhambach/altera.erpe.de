@@ -44,8 +44,8 @@ class ImportFlags extends Command
             $countryName = $countrySheet->getCell([2, $rowIndex])->getValue() ?? $countrySheet->getCell([3, $rowIndex])->getValue();
             $fileName = $this->option('directory').DIRECTORY_SEPARATOR.$countrySheet->getCell([7, $rowIndex])->getValue();
             $shape = $countrySheet->getCell([8, $rowIndex])->getValue();
-            $isApproved = $countrySheet->getCell([9, $rowIndex])->getValue() == 'Yes';
-            $attribution = $countrySheet->getCell([21, $rowIndex])->getValue();
+            $isApproved = $countrySheet->getCell([12, $rowIndex])->getValue() == 'Yes';
+            $attribution = $countrySheet->getCell([24, $rowIndex])->getValue() ?? '';
             if ($attribution == '*IRL') {
                 $attribution = '';
             }

@@ -59,7 +59,7 @@ class ImportGeometries extends Command
     {
         // load cultures with state geometries at the requested resolution
         $cultures = \App\Models\Culture::with(['state.geometries' => function ($q) use ($resolution) {
-            $q->where('resolution', $resolution)->select(['id', 'territory_id', 'territory_type', 'land']);
+            $q->where('resolution', $resolution)->select(['id', 'territory_id', 'territory_type', 'geometry']);
         },
             'state' => function (MorphTo $morphTo) {
                 $morphTo->morphWith([
@@ -79,7 +79,7 @@ class ImportGeometries extends Command
                 continue;
             }
 
-            $geom = $culture->state->geometries[0]->land;
+            $geom = $culture->state->geometries[0]->geometry;
             if (! $geom) {
                 continue;
             }
@@ -165,7 +165,7 @@ class ImportGeometries extends Command
                     $geometry = new MultiPolygon([$geometry], 4326);
                 }
 
-                $territoryName->territory->geometries()->create(['land' => $geometry, 'resolution' => $resolution]);
+                $territoryName->territory->geometries()->create(['geometry' => $geometry, 'resolution' => $resolution]);
             }
         }
     }

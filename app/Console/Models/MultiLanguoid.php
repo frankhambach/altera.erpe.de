@@ -7,7 +7,7 @@ use Illuminate\Support\Collection;
 
 class MultiLanguoid extends Model
 {
-    protected $fillable = ['name', 'languoid'];
+    protected $fillable = ['name', 'languoid', 'type'];
 
     private $parents;
 

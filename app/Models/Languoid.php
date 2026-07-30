@@ -2,13 +2,18 @@
 
 namespace App\Models;
 
+use App\Enums\LanguoidType;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 class Languoid extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'slug', 'family_languoid_id', 'genus_languoid_id'];
+    protected $casts = [
+        'type' => LanguoidType::class,
+    ];
+
+    protected $fillable = ['name', 'slug', 'type', 'family_languoid_id', 'genus_languoid_id'];
 
     protected $with = ['source'];
 
@@ -27,9 +32,19 @@ class Languoid extends Model
         return $this->belongsTo(Languoid::class, 'family_languoid_id');
     }
 
+    public function familyMembers()
+    {
+        return $this->hasMany(Languoid::class, 'family_languoid_id');
+    }
+
     public function genus()
     {
         return $this->belongsTo(Languoid::class, 'genus_languoid_id');
+    }
+
+    public function genusMembers()
+    {
+        return $this->hasMany(Languoid::class, 'genus_languoid_id');
     }
 
     public function parents()

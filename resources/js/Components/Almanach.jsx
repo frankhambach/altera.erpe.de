@@ -1,24 +1,10 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
-import TerritoryName from "@/Components/TerritoryName";
-import Conjugation from "@/Components/Conjugation";
 import './Almanach.css';
+import LanguageSourcesSection from "@/Components/LanguageSourcesSection";
+import ScriptSourcesSection from "@/Components/ScriptSourcesSection";
+import {Link} from "@inertiajs/inertia-react";
 
-export default function Almanach({ country }) {
-    const [wikipediaArticleName, setWikipediaArticleName] = useState(null);
-    const [wikipediaText, setWikipediaText] = useState(null);
-    const [wikipediaUrl, setWikipediaUrl] = useState(null);
-    const [unescoLanguageStatusLabel, setUnescoLanguageStatusLabel] = useState(null);
-    const [ethnologueLanguageStatusLabel, setEthnologueLanguageStatusLabel] = useState(null);
-    const [numberOfSpeakers, setNumberOfSpeakers] = useState(null);
-    const [numberOfSpeakersYear, setNumberOfSpeakersYear] = useState(null);
-    const [unescoLanguageAtlasId, setUnescoLanguageAtlasId] = useState(null);
-    const [unescoLanguageAtlasUrl, setUnescoLanguageAtlasUrl] = useState(null);
-    const [linguasphereId, setLinguasphereId] = useState(null);
-    const [linguasphereUrl, setLinguasphereUrl] = useState(null);
-    const [linguistListId, setLinguistListId] = useState(null);
-    const [linguistListUrl, setLinguistListUrl] = useState(null);
-    const [endangeredLanguagesId, setEndangeredLanguagesId] = useState(null);
-    const [endangeredLanguagesUrl, setEndangeredLanguagesUrl] = useState(null);
+export default function Almanach({ country, selectCountry, getCountryUrl }) {
 
     const state = useMemo(() => {
         switch (country.stateType) {
@@ -42,225 +28,6 @@ export default function Almanach({ country }) {
         }
     }, [country])
 
-    // load wikipedia entry when language code changes
-    const queryWikidata = function(where) {
-        var endpointUrl = 'https://query.wikidata.org/sparql';
-        var sparqlQuery = "SELECT\n" +
-            "  ?item\n" +
-            "  ?itemLabel\n" +
-            "  ?article\n" +
-            "  ?numberOfSpeakers\n" +
-            "  (YEAR(?numberOfSpeakersDate) as ?numberOfSpeakersYear)\n" +
-            "  ?absAsclCode\n" +
-            "  ?austlangCode\n" +
-            "  ?austlangUrl\n" +
-            "  ?bpsLanguageCode\n" +
-            "  ?endangeredLanguagesId\n" +
-            "  ?endangeredLanguagesUrl\n" +
-            "  ?glottologId\n" +
-            "  ?glottologUrl\n" +
-            "  ?guthrieCode\n" +
-            "  ?iso6391Code\n" +
-            "  ?iso6391Url\n" +
-            "  ?iso6392Code\n" +
-            "  ?iso6392Url\n" +
-            "  ?iso6393Code\n" +
-            "  ?iso6393Url\n" +
-            "  ?linguasphereId\n" +
-            "  ?linguasphereUrl\n" +
-            "  ?linguistListId\n" +
-            "  ?linguistListUrl\n" +
-            "  ?unescoLanguageAtlasId\n" +
-            "  ?unescoLanguageAtlasUrl\n" +
-            "  ?walsCode\n" +
-            "  ?walsUrl\n" +
-            "  ?unescoLanguageStatusLabel\n" +
-            "  ?ethnologueLanguageStatusLabel\n" +
-            "WHERE {\n" +
-            "  ?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/>\n" +
-            "\n" +
-            "  OPTIONAL{\n" +
-            "    ?item p:P1098 ?numberOfSpeakersStatement .\n" +
-            "    ?numberOfSpeakersStatement ps:P1098 ?numberOfSpeakers .\n" +
-            "    ?numberOfSpeakersStatement pq:P585 ?numberOfSpeakersDate .}\n" +
-            "  FILTER NOT EXISTS {\n" +
-            "    ?item p:P1098/pq:P585 ?numberOfSpeakersDate2 .\n" +
-            "    FILTER (?numberOfSpeakersDate2 > ?numberOfSpeakersDate)\n" +
-            "  }\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P1251 ?absAsclCode .}\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P1252 ?austlangCode .}\n" +
-            "  wd:P1252 wdt:P1630 ?austlangFormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?austlangCode, '^(.+)$', ?austlangFormatterUrl)) AS ?austlangUrl).\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P2590 ?bpsLanguageCode .}\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P2192 ?endangeredLanguagesId .}\n" +
-            "  wd:P2192 wdt:P1630 ?endangeredLanguagesFormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?endangeredLanguagesId, '^(.+)$', ?endangeredLanguagesFormatterUrl)) AS ?endangeredLanguagesUrl).\n" +
-            "  \n" +
-            "  OPTIONAL{?item wdt:P1394 ?glottologId .}\n" +
-            "  wd:P1394 wdt:P1630 ?glottologFormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?glottologId, '^(.+)$', ?glottologFormatterUrl)) AS ?glottologUrl).\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P2161 ?guthrieCode .}\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P218 ?iso6391Code .}\n" +
-            "  wd:P218 wdt:P1630 ?iso6391FormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?iso6391Code, '^(.+)$', ?iso6391FormatterUrl)) AS ?iso6391Url).\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P219 ?iso6392Code .}\n" +
-            "  wd:P219 wdt:P1630 ?iso6392FormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?iso6392Code, '^(.+)$', ?iso6392FormatterUrl)) AS ?iso6392Url).\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P220 ?iso6393Code .}\n" +
-            "  wd:P220 wdt:P1630 ?iso6393FormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?iso6393Code, '^(.+)$', ?iso6393FormatterUrl)) AS ?iso6393Url).\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P1396 ?linguasphereId .}\n" +
-            "  wd:P1396 wdt:P1630 ?linguasphereFormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?linguasphereId, '^(.+)$', ?linguasphereFormatterUrl)) AS ?linguasphereUrl).\n" +
-            "  \n" +
-            "  OPTIONAL{?item wdt:P1232 ?linguistListId .}\n" +
-            "  wd:P1232 wdt:P1630 ?linguistListFormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?linguistListId, '^(.+)$', ?linguistListFormatterUrl)) AS ?linguistListUrl).\n" +
-            "  \n" +
-            "  OPTIONAL{?item wdt:P2355 ?unescoLanguageAtlasId .}\n" +
-            "  wd:P2355 wdt:P1630 ?unescoLanguageAtlasFormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?unescoLanguageAtlasId, '^(.+)$', ?unescoLanguageAtlasFormatterUrl)) AS ?unescoLanguageAtlasUrl).\n" +
-            "\n" +
-            "  OPTIONAL{?item wdt:P1466 ?walsCode .}\n" +
-            "  wd:P1466 wdt:P1630 ?walsFormatterUrl .\n" +
-            "  BIND(IRI(REPLACE(?walsCode, '^(.+)$', ?walsFormatterUrl)) AS ?walsUrl).\n" +
-            "  \n" +
-            "  OPTIONAL{?item wdt:P1999 ?unescoLanguageStatus .}\n" +
-            "  OPTIONAL{?item wdt:P3823 ?ethnologueLanguageStatus .}\n" +
-            ( where.glottolog ? "  ?item wdt:P1394 \"" + where.glottolog + "\" .\n" : "" ) +
-            ( where.iso639 ? "  ?item wdt:P220 \"" + where.iso639 + "\" .\n" : "" ) +
-            "  SERVICE wikibase:label {\n" +
-            "    bd:serviceParam wikibase:language \"en\" .\n" +
-            "   }\n" +
-            "}";
-        var settings = {
-            headers: { Accept: 'application/sparql-results+json' },
-        };
-        fetch(endpointUrl + "?query=" + encodeURIComponent(sparqlQuery), settings)
-            .then(response => response.json())
-            .then(data => {
-                if (data.results.bindings.length > 0) {
-                    var record = data.results.bindings[0];
-                    setUnescoLanguageStatusLabel(record.unescoLanguageStatusLabel?.value);
-                    setEthnologueLanguageStatusLabel(record.ethnologueLanguageStatusLabel?.value);
-                    setNumberOfSpeakers(record.numberOfSpeakers ? parseInt(record.numberOfSpeakers.value) : null);
-                    setNumberOfSpeakersYear(record.numberOfSpeakersYear ? parseInt(record.numberOfSpeakersYear.value) : null);
-
-                    setUnescoLanguageAtlasId(record.unescoLanguageAtlasId?.value);
-                    setUnescoLanguageAtlasUrl(record.unescoLanguageAtlasUrl?.value);
-                    setLinguasphereId(record.linguasphereId?.value);
-                    setLinguasphereUrl(record.linguasphereUrl?.value);
-                    setLinguistListId(record.linguistListId?.value);
-                    setLinguistListUrl(record.linguistListUrl?.value);
-                    setEndangeredLanguagesId(record.endangeredLanguagesId.value);
-                    setEndangeredLanguagesUrl(record.endangeredLanguagesUrl.value);
-                    /*setAbsAsclCode(record.absAsclCode.value);
-                    setAustlangCode(record.austlangCode.value);
-                    setAustlangUrl(record.austlangUrl.value);
-                    setBpsLanguageCode(record.bpsLanguageCode.value);
-                    setGlottologId(record.glottologId.value);
-                    setGlottologUrl(record.glottologUrl.value);
-                    setGuthrieCode(record.guthrieCode.value);
-                    setIso6391Code(record.iso6391Code.value);
-                    setIso6391Url(record.iso6391Url.value);
-                    setIso6392Code(record.iso6392Code.value);
-                    setIso6392Url(record.iso6392Url.value);
-                    setIso6393Code(record.iso6393Code.value);
-                    setIso6393Url(record.iso6393Url.value);*/
-
-                    var article = data.results.bindings[0].article;
-                    if (article && article.value.startsWith("https://en.wikipedia.org/wiki/")) {
-                        setWikipediaArticleName(article.value.substring(30));
-                    }
-                }
-            });
-    };
-
-    useEffect(() => {
-        if (country?.languoid.source.glottologCode) {
-            queryWikidata({glottolog: country?.languoid.source.glottologCode});
-        }
-    }, [country?.languoid.source.glottologCode]);
-
-    useEffect(() => {
-        if (wikipediaArticleName) {
-            fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + wikipediaArticleName).then(response => response.json()).then(data => {
-                setWikipediaText(data.extract);
-                setWikipediaUrl(data.content_urls.desktop.page);
-            });
-        }
-    }, [wikipediaArticleName]);
-
-    /*
-            if (languageName) {
-                var languageNotes = normalizeNotes(territory[25]);
-                if (languageNotes) {
-                    languageNotes = ` (${languageNotes})`;
-                }
-
-                var baseLanguageName = (territory[21] + languageNotes) || languageName;
-
-            $('#language-wikipedia-title').html(territory[21]);
-            $('#language-wikipedia-firstline').html(`<p>The <b>${languageName} language</b> of Altera is based on ${baseLanguageName}.</p>`);
-
-            $('#language-wikidata').html(
-                        `<tr class="record"><th class="title">Status</th><td class="value"><div>${territory[24]}</div><div class="unescoStatus"></div><div class="ethnologueStatus"></div></td></tr>`
-                        + `<tr class="record"><th class="title">No. of Speakers</th><td class="value"><div class="numberOfSpeakers"></div></td></tr>`
-                        + formatWikidataRecord('ISO 639-3', {value:territory[22]}, {value:'https://iso639-3.sil.org/code/' + territory[22]})
-                        + formatWikidataRecord('Glottolog', {value:territory[23]}, {value:'http://glottolog.org/resource/languoid/id/' + territory[23]}));
-
-            // query wikidata by glottolog
-            // if not successful: query wikidata by iso
-            // if wikipedia link returned: use that for summary, else use ISO_639:.. schema
-            queryWikidata({ glottolog: territory[23] })
-                .then(
-                    data => {
-                        var dataLoaded = false;
-                        var articleLoaded = false;
-                        if (data.results.bindings.length > 0) {
-                            loadWikidata(data.results.bindings[0], '#language-wikidata');
-                            dataLoaded = true;
-
-                            var article = data.results.bindings[0].article;
-                            if (article && article.value.startsWith("https://en.wikipedia.org/wiki/")) {
-                                loadWikipedia(article.value.substring(30), '#language-wikipedia-text');
-                                articleLoaded = true;
-                            }
-                        }
-
-                        if (!dataLoaded || !articleLoaded) {
-                            queryWikidata({ iso639: territory[22] })
-                                .then(data2 => {
-                                    if (data2.results.bindings.length > 0) {
-                                        if (!dataLoaded) {
-                                            loadWikidata(data2.results.bindings[0], '#language-wikidata');
-                                        }
-
-                                        var article = data2.results.bindings[0].article;
-                                        if (article && article.value.startsWith("https://en.wikipedia.org/wiki/")) {
-                                            loadWikipedia(article.value.substring(30), '#language-wikipedia-text');
-                                        } else {
-                                            loadWikipedia('ISO_639%3A' + territory[22], '#language-wikipedia-text');
-                                        }
-                                    }
-                                });
-                        }
-                });
-            }
-
-    * */
-
-
-
     function conjugate(grammaticalNumber, none, singular, plural){
         switch (grammaticalNumber){
             case 'none':
@@ -280,17 +47,128 @@ export default function Almanach({ country }) {
             + `in the region of ${region.name.name} on the continent of ${continent.name.name}.`;
     }
 
+    function sizeTier(area) {
+        if (area === null) return null
+        if (area < 75_000) return 'small'
+        if (area > 250_000) return 'large'
+        return null
+    }
+
+    function densityTier(d) {
+        if (d === null || d <= 0) return null
+        if (d < 10) return 'sparsely populated'
+        if (d > 200) return 'densely populated'
+        return null
+    }
+
+    function sizeDensityQualifier(area, density) {
+        const s = sizeTier(area)
+        const d = densityTier(density)
+        if (s && d) return `${s}, ${d}`
+        return s ?? d ?? '';
+    }
+
     function countryText(culture){
+        let density = culture?.population && culture?.area ? culture?.population / culture?.area : null;
         switch (culture.stateType) {
             case 'federated_state':
-                return `${conjugate(culture?.federatedState?.name.grammaticalNumber, "", "The ", "The ")}${culture?.federatedState?.name.name} ${conjugate(culture?.federatedState?.name.grammaticalNumber, "is", "is", "are")} a state of ${conjugate(culture.federatedState.federalState.officialName.grammaticalNumber, "", "the ", "the ")}${culture.federatedState.federalState.officialName.name}, ${areaText(culture.federatedState.federalState, culture.federatedState.federalState.area, culture.federatedState.federalState.region, culture.federatedState.federalState.continent)}`;
+                return `${conjugate(culture?.federatedState?.name.grammaticalNumber, "", "The ", "The ")}${culture?.federatedState?.name.name} ${conjugate(culture?.federatedState?.name.grammaticalNumber, "is", "is", "are")} a ${sizeDensityQualifier(culture?.area, density)} state of ${conjugate(culture.federatedState.federalState.officialName.grammaticalNumber, "", "the ", "the ")}${culture.federatedState.federalState.officialName.name}, ${areaText(culture.federatedState.federalState, culture.federatedState.federalState.area, culture.federatedState.federalState.region, culture.federatedState.federalState.continent)}`;
             case 'unitary_state':
-                return `${conjugate(culture?.unitaryState?.name.grammaticalNumber, "", "The ", "The ")}${culture?.unitaryState?.name.name} ${conjugate(culture?.unitaryState?.name.grammaticalNumber, "is", "is", "are")} a country, ${areaText(culture.unitaryState, culture.unitaryState.area, culture.unitaryState.region, culture.unitaryState.continent)}`;
+                return `${conjugate(culture?.unitaryState?.name.grammaticalNumber, "", "The ", "The ")}${culture?.unitaryState?.name.name} ${conjugate(culture?.unitaryState?.name.grammaticalNumber, "is", "is", "are")} a ${sizeDensityQualifier(culture?.area, density)} ${culture.unitaryState.type == 'mandate' ? 'mandate of the Society of Nations' : 'country'}, ${areaText(culture.unitaryState, culture.unitaryState.area, culture.unitaryState.region, culture.unitaryState.continent)}`;
             case 'dependency':
-                return `${conjugate(culture.dependency.name.grammaticalNumber, "", "The ", "The ")}${culture.dependency.name.name} ${conjugate(culture.dependency.name.grammaticalNumber, "is", "is", "are")} a dependency of ${conjugate(culture.dependency.state.name.grammaticalNumber, "", "the ", "the ")}${culture.dependency.state.name.name}, ${areaText(culture.dependency.state, culture.dependency.area, culture.dependency.region, culture.dependency.continent)}`;
+                return `${conjugate(culture.dependency.name.grammaticalNumber, "", "The ", "The ")}${culture.dependency.name.name} ${conjugate(culture.dependency.name.grammaticalNumber, "is", "is", "are")} a ${sizeDensityQualifier(culture?.area, density)} dependency of ${conjugate(culture.dependency.state.name.grammaticalNumber, "", "the ", "the ")}${culture.dependency.state.name.name}, ${areaText(culture.dependency.state, culture.dependency.area, culture.dependency.region, culture.dependency.continent)}`;
         }
 
         return '';
+    }
+
+    function countryLink(languoidCountry) {
+        if (languoidCountry.slug == country.slug) {
+            return languoidCountry.name.name;
+        }
+
+        return <a onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectCountry(languoidCountry.slug); }} href={getCountryUrl(languoidCountry.slug)} key={languoidCountry.id}>{languoidCountry.name.name}</a>;
+    }
+
+    function languageDistributionNarrative(languoid, distribution, title) {
+        if (languoid.familyNarrative) {
+            return <span dangerouslySetInnerHTML={languoid.familyNarrative}/>;
+        }
+        if (languoid.family) {
+            if (distribution.countries.length == 0) {
+                return '';
+            } else if (distribution.countries.length == 1) {
+                return <span>{languoid.name} is the only official language of the {languoid.family.name} family.</span>
+            } else if (languoid.family.distribution.countries.length <= 5) {
+                return <span>{title} of the {languoid.family.name} family can be found in {formatList(distribution.countries.map((languoidCountry) => countryLink(languoidCountry)))}.</span>
+            } else {
+                return <span>{title} of the {languoid.family.name} family can be found {distribution.continents.length == 1 ? 'only' : null} in {formatList(distribution.continents.map((continent) => continent.name.name))}.</span>
+            }
+        }
+    }
+
+    function languageNarrative(languoid, state, introduction = ' the official language of ') {
+        if (languoid) {
+            return (
+                <>
+                    <p><span>The <strong>{languoid.name}</strong> language{languoid.type == 'dialect' ? (', a dialect of ' + languoid.parent.name) + ',' : null} is
+                        {introduction}
+                        {conjugate(state?.name.grammaticalNumber, "", "the ", "the ")}{state?.name.name}. </span>
+                        {languoid.type == 'creole' ?
+                            <span>{languoid.name} is a Creole language influenced by {formatList(languoid.parents.map((parent) => languageName(parent)))}.</span> :
+                            <span>{languoid.name} is {languoid.family?.name.startsWith(['A', 'E', 'I', 'O', 'U']) ? 'an' : 'a'} {languoid?.family?.name} language{languoid.genus? <>, belonging to the {languoid?.genus?.name} genus</> : null}. </span>}
+                        {languoid.family?.narrative ? formatNarrative(languoid.family.narrative, state) : null}
+                    </p>
+                    {languoid.parents ? <ul>{languoid.parents.map(parentLanguoid => <li>{languageNarrative(parentLanguoid, state, ` a contributing language of ${languoid.name}, the official language of `)}</li>)}</ul> : null}
+                </>
+            )
+        }
+
+        return null;
+    }
+
+    function formatNarrative(narrative, state) {
+        return [...narrative.matchAll(/\[(.*?)\]\((.+?):(.+?)\)|([^\[]+)/g).map(match => {
+            if (match[4]) {
+                return <>{match[4]}</>
+            }
+
+            if (match[2] == 'country' && match[3] != country.slug) {
+                let slug = match[3];
+                let name = match[1];
+                return <a onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectCountry(slug); }} href={getCountryUrl(slug)}>{name}</a>
+            }
+
+            return <>{match[1]}</>
+        })];
+    }
+
+    function scriptNarrative(culture, state){
+        if (culture.script) {
+            return (
+                <p>{culture.languoid ? <>The contemporary {culture.languoid.name} literary tradition is centered around</> : <>{conjugate(culture?.unitaryState?.name.grammaticalNumber, "", "The ", "The ")}{state?.name.name} uses</>} the <strong>{culture.script.name}</strong> writing system. The {culture.script.name} script is a {culture.script.case}, {culture.script.flow} {culture.script.type}, printed {culture.script.verticalOrientation} in {culture.script.flow}, {culture.script.fitting} {culture.script.format}.</p>
+            )
+        }
+    }
+
+    const formatList = function(items) {
+        if (items.length === 1) {
+            return items[0];
+        }
+
+        if (items.length === 2) {
+            return (<>{items[0]}  and {items[1]}</>);
+        }
+
+        return (<>{items.slice(0, -1).map((item) => <>{item}, </>)}and {items[items.length - 1]}</>);
+    }
+
+    function languageName(languoid) {
+        if (languoid.type == 'dialect') {
+            return (<><strong>{languoid.name}</strong>, a dialect of {languoid.parent.name}</>);
+        }
+
+        return (<strong>{languoid.name}</strong>);
     }
 
     function countryName(culture){
@@ -315,13 +193,34 @@ export default function Almanach({ country }) {
     return (
         <div className={'almanach'} style={{flex: 1, background: "#f5f5f5"}}>
             <div className={'overview'}>
-            <h1>{state.name.name}</h1>
+                <h1>{state.name.name}</h1>
                 {state.flag?.shape ? (
                     <div className={"flag shape-" + state.flag?.shape}>
-                        <img src={"/storage/flags/" + country?.slug + ".svg"} />
+                        <img src={"/storage/flags/" + country?.slug + ".svg"}/>
                         {/*<div className="language-name">{country.flag?.shape}</div>*/}
                     </div>
                 ) : null}
+                {state.flag?.attribution ? (<p className={"attribution"}>by {state.flag?.attribution}</p>) : null}
+                <h2>Overview</h2>
+                <table>
+                    <tr>
+                        <th>Size</th>
+                        <td className={"value"}>{country.area.toLocaleString()} km²</td>
+                    </tr>
+                    <tr>
+                        <th>Capital</th>
+                        <td className={"value"}>{state.capital}</td>
+                    </tr>
+                    <tr>
+                        <th>Population</th>
+                        <td className={"value"}>{country.population?.toLocaleString()}</td>
+                    </tr>
+                    <tr>
+                        <th>Density</th>
+                        <td className={"value"}>{country.population ? (country.population / country.area)?.toLocaleString() + ' per km²' : ''}</td>
+                    </tr>
+                </table>
+                <h2>Geoscheme</h2>
                 <table>
                     <tr>
                         <th>Area</th>
@@ -337,60 +236,33 @@ export default function Almanach({ country }) {
                     </tr>
                 </table>
             </div>
+            <div className={'overview-side'}></div>
             <div className={'country'}>
-            <p>
-                {countryText(country)}
-            </p>
+                <p>
+                    {countryText(country)}
+                </p>
             </div>
             <div className={'country-otl'}>
 
             </div>
             <div className={'language'}>
-            <p>
-                The <strong>{country?.languoid?.name}</strong> language is the official language of <Conjugation grammaticalNumber={state?.name.grammaticalNumber} singular={"The "} plural={"The "} none={""} />{state?.name.name}.
-            </p>
+                {languageNarrative(country.languoid, state)}
             </div>
-            <div className={'language-otl'}>
-                <table>
-                    <tr>
-                        <th>Status</th>
-                        <td className={"value"}>
-                            {(unescoLanguageStatusLabel ? <div>{unescoLanguageStatusLabel} (UNESCO)</div> : null)}
-                            {(ethnologueLanguageStatusLabel ?
-                                <div>{ethnologueLanguageStatusLabel} (Ethnologue)</div> : null)}
-                        </td>
-                    </tr>
-                    <tr>
-                        <th>No. of Speakers</th>
-                        <td>{numberOfSpeakers}</td>
-                    </tr>
-                    {(unescoLanguageAtlasId ? <tr className="record">
-                        <th>UNESCO Language Atlas</th>
-                        <td className="value">{(unescoLanguageAtlasUrl ? <a href={unescoLanguageAtlasUrl} target="_blank" rel="noopener noreferrer">{unescoLanguageAtlasId}</a> : unescoLanguageAtlasId)}</td>
-                    </tr> : null)}
-                    {(linguasphereId ? <tr className="record">
-                        <th>Linguasphere</th>
-                        <td className="value">{(linguasphereUrl ? <a href={linguasphereUrl} target="_blank" rel="noopener noreferrer">{linguasphereId}</a> : linguasphereId)}</td>
-                    </tr> : null)}
-                    {(linguistListId ? <tr className="record">
-                        <th>Linguist List</th>
-                        <td className="value">{(linguistListUrl ? <a href={linguistListUrl} target="_blank" rel="noopener noreferrer">{linguistListId}</a> : linguistListId)}</td>
-                    </tr> : null)}
-                    {(endangeredLanguagesId ? <tr className="record">
-                        <th>Endangered Languages</th>
-                        <td className="value">{(endangeredLanguagesUrl ? <a href={endangeredLanguagesUrl} target="_blank" rel="noopener noreferrer">{endangeredLanguagesId}</a> : endangeredLanguagesId)}</td>
-                    </tr> : null)}
-                </table>
-                <div className={'wikipedia'}>
-                    <p>The <b>{country?.languoid?.name} language</b> of Altera is based on <b>{country?.languoid?.source.name}</b> {country?.languoid?.source?.notes ? ' (' + country?.languoid?.source?.notes + ')' : ''}.</p>
-                {wikipediaText && wikipediaText.split('\n').map((line, index) => <p key={index}>{line}</p>)}
-                {wikipediaUrl && <p className="readmore"><a href={wikipediaUrl} target="_blank" rel="noopener noreferrer">Read more on Wikipedia</a></p>}
-                </div>
+            <div className={'language-sources'}>
+                {country?.languoid ? <h2>About the Language</h2> : null}
+                {country?.languoid ? <LanguageSourcesSection languoid={country?.languoid}/> : null}
+                {country?.languoid?.parents ? <h2>About the contributing Languages</h2> : null}
+                {country?.languoid?.parents?.filter(parentLanguoid => parentLanguoid.source.name).map(parentLanguoid => <LanguageSourcesSection key={parentLanguoid.id} languoid={parentLanguoid}/>)}
             </div>
-            <div className={'script'}></div>
-            <div className={'script-otl'}></div>
+            <div className={'script'}>
+                {scriptNarrative(country, state)}
+            </div>
+            <div className={'script-sources'}>
+                {country?.script ? <h2>About the Script</h2> : null}
+                {country?.script ? <ScriptSourcesSection script={country?.script}/> : null}
+            </div>
 
-                {/*var familyArticle = ['A', 'E', 'I', 'O', 'U'].includes(territory[8][0]) ? 'an' : 'a';
+            {/*var familyArticle = ['A', 'E', 'I', 'O', 'U'].includes(territory[8][0]) ? 'an' : 'a';
                     var branchText = territory[10] ? `the ${territory[10]} branch of ` : '';
                     var genusText = territory[9] ? `, belonging to ${branchText}the ${territory[9]} genus` : '';
                     if (territory[8] === 'Creole') {
@@ -456,7 +328,6 @@ export default function Almanach({ country }) {
                         languageBranchesText = `<p>The territory of ${countryName}, located${areaName === countryName ? '' : ' in ' + areaName} in the region of ${territory[3]}, on the continent of ${continentsByRegion[territory[3]]}, has no official language.</p>`;
                         familyDistributionText = '';
                     }*/}
-
 
 
         </div>

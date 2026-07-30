@@ -2,12 +2,17 @@
 
 namespace App\Console\Models;
 
+use App\Enums\LanguoidStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
 class MultiLanguoidSource extends Model
 {
-    protected $fillable = ['glottologCode', 'isoCode', 'name', 'notes'];
+    protected $casts = [
+        'status' => LanguoidStatus::class,
+    ];
+
+    protected $fillable = ['glottologCode', 'isoCode', 'name', 'notes', 'status'];
 
     private $children;
 

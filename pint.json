@@ -1,0 +1,8 @@
+{
+    "preset": "laravel",
+    "rules": {
+        "ordered_class_elements": {
+            "sort_algorithm": "alpha"
+        }
+    }
+}

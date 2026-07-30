@@ -30,8 +30,10 @@ const Tooltip = forwardRef(function Tooltip({ territory, culture, aspect, groups
         ) : null}
         {aspect == 'languages' && culture?.languoid?.name ? (
             <div className="details">
-                <div className="language-name">{culture.languoid?.name}</div>
-                <div className="language-code">{culture.languoid?.code}</div>
+                <div className="body">
+                    <div className="language-name">{culture.languoid?.name}</div>
+                    <div className="language-code">{culture.languoid?.code ?? '—'}</div>
+                </div>
                 <div className="footer">
                     <div className="language-family-names">{[...new Set(groups.map(group => group.name))].sort().map((groupName, index) => (<div className="language-family-name">{groupName}</div>))}</div>
                     <div className="script-name">{culture.script}</div>
@@ -40,10 +42,23 @@ const Tooltip = forwardRef(function Tooltip({ territory, culture, aspect, groups
         ) : null}
         {aspect == 'scripts' && groups.length == 1 ? (
             <div className="details">
-                <div className="language-name">{groups[0].name}</div>
-                <div className="language-code">{groups[0].code ?? '—'}</div>
+                <div className="body">
+                    <div className="language-name">{groups[0].name}</div>
+                    <div className="language-code">{groups[0].code ?? '—'}</div>
+                </div>
                 <div className="footer">
-                    <div className="language-family-name">{groups[0].type}</div>
+                    <div className="language-family-names"><div className="language-family-name">{groups[0].type}</div></div>
+                </div>
+            </div>
+        ) : null}
+        {aspect == 'religions' && groups.length == 1 ? (
+            <div className="details">
+                <div className="body">
+                    <div className="language-name">{subGroups[0].name}</div>
+                </div>
+                <div className="footer">
+                    <div className="language-family-names"><div className="language-family-name">{groups[0].name}</div></div>
+                    <div className="script-name">{culture.epidoxy}</div>
                 </div>
             </div>
         ) : null}

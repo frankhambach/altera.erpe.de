@@ -1,10 +1,26 @@
-import {useMemo} from 'react';
+import {useEffect, useMemo} from 'react';
 import {Head} from '@inertiajs/inertia-react';
 import pSBC from 'shade-blend-color';
 import './ExploreMap.css';
 import Globe from "@/Components/Globe";
 
 export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }, country }) {
+    const state = useMemo(() => {
+        switch (country?.stateType) {
+            case 'federated_state':
+                return country.federatedState;
+            case 'unitary_state':
+                return country.unitaryState;
+            case 'dependency':
+                return country.dependency;
+        }
+    }, [country]);
+
+    document.title = (state ? state.name.name + ' - ' : '') + `Explore Altera by ${aspect.charAt(0).toUpperCase() + aspect.slice(1)}`;
+    useEffect(() => {
+        document.title = (state ? state.name.name + ' - ' : '') + `Explore Altera by ${aspect.charAt(0).toUpperCase() + aspect.slice(1)}`;
+    }, [aspect, state]);
+
     // Build a lookup from subgroup id -> parent group (family)
     const subGroupToFamily = useMemo(() => {
         const m = new Map();
@@ -33,7 +49,7 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
         var defaultColor = '#EBF3F9';
         return groups.map(group => {
             var groupColor = pSBC(0.666, `#${group.color}`, defaultColor);
-            var activeGroupStyle = `.active-g${group.id} path.g${group.id} { fill: ${groupColor}; }`;
+            var activeGroupStyle = `.active-g${group.id} path.g${group.id}, .active-g-all path.g${group.id} { fill: ${groupColor}; }`;
             var subGroupColor = pSBC(0.333, `#${group.color}`, defaultColor);
             var activeSubGroupStyle = group.subGroups.map(subgGroup => `.active-sg${subgGroup.id} path.g${group.id}.sg${subgGroup.id}`).join(', ') + ` { fill: ${subGroupColor}; }`;
             var activeTerritoryStyle = `.active-g${group.id} path.g${group.id}:hover { fill: #${group.color} }`;
@@ -120,7 +136,12 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
                 const patternName = combination.map(c => c.patternName).join('-');
                 if (patternName === 'd-d-d') return; // skip the all-default combination
                 patterns.set(patternName, { key: patternName, colors: combination.map(c => c.color), stripeWidth: 6, patternWidth: combination.length * 6 });
-                styleLines.push(`${selector} ${baseSelector} { fill: url(#mg-${patternName}); }`);
+                if (combination.some(c => c.selector.startsWith('.active-g'))) {
+                    const alternativeSelector = combination.map(c => c.selector.startsWith('.active-g') ? '.active-g-all' : c.selector).join('');
+                    styleLines.push(`${selector} ${baseSelector}, ${alternativeSelector} ${baseSelector} { fill: url(#mg-${patternName}); }`);
+                } else {
+                    styleLines.push(`${selector} ${baseSelector} { fill: url(#mg-${patternName}); }`);
+                }
             });
 
             // multiGroup is an array of subgroup ids (genus ids)

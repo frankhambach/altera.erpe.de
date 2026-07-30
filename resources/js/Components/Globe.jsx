@@ -14,10 +14,16 @@ export default function Globe({ aspect, cultures, groups, country }) {
     const [currentCountrySlug, setCurrentCountrySlug] = useState(country?.slug || '');
     useEffect(() => setCurrentCountrySlug(country?.slug || ''), [country]);
 
+    const currentCountrySlugRef = useRef(currentCountrySlug);
+    useEffect(() => {
+        currentCountrySlugRef.current = currentCountrySlug;
+    }, [currentCountrySlug]);
+
     const previousCountrySlugRef = useRef('');
 
     const [territories, setTerritories] = useState(null);
     const [hoveredId, setHoveredId] = useState(null);
+    const [showAllGroups, setShowAllGroups] = useState(false);
 
     const containerRef = useRef();
     const svgRef = useRef();
@@ -57,17 +63,80 @@ export default function Globe({ aspect, cultures, groups, country }) {
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [territories]);
 
+    function dot(a, b) {
+        return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+    }
+
+    function lonLatToVector([lon, lat]) {
+        const λ = lon * Math.PI / 180;
+        const φ = lat * Math.PI / 180;
+
+        const cosφ = Math.cos(φ);
+
+        return [
+            cosφ * Math.cos(λ),
+            cosφ * Math.sin(λ),
+            Math.sin(φ)
+        ];
+    }
+
     useEffect(() => {
         const baseUrl = '/storage/geojson/';
         const lowResolutionUrl = baseUrl + 'territories.d3.low.geojson';
         const mediumResolutionUrl = baseUrl + 'territories.d3.medium.geojson';
         let isCancelled = false;
 
+        function computeBounds(data) {
+            for (const feature of data.features) {
+
+                const centerLonLat = d3.geoCentroid(feature);
+                const centerVector = lonLatToVector(centerLonLat);
+
+                let maxAngle = 0;
+
+                d3.geoStream(feature, {
+
+                    point(lon, lat) {
+
+                        const v = lonLatToVector([lon, lat]);
+
+                        const angle = Math.acos(
+                            Math.max(-1, Math.min(1, dot(centerVector, v)))
+                        );
+
+                        if (angle > maxAngle) {
+                            maxAngle = angle;
+                        }
+                    },
+
+                    lineStart() {
+                    },
+                    lineEnd() {
+                    },
+                    polygonStart() {
+                    },
+                    polygonEnd() {
+                    },
+                    sphere() {
+                    }
+                });
+
+                feature._bounds = {
+                    centerLonLat: centerLonLat,
+                    center: centerVector,
+                    cosLimit: Math.cos(Math.PI / 2 + maxAngle),
+                    cosRadius: Math.cos(maxAngle),
+                    sinRadius: Math.sin(maxAngle)
+                };
+            }
+        }
+
         // Load low-res first
         fetch(lowResolutionUrl)
             .then(response => response.json())
             .then(data => {
                 if (!isCancelled) {
+                    computeBounds(data);
                     setTerritories(data.features)
                 };
             });
@@ -77,6 +146,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
             .then(response => response.json())
             .then(data => {
                 if (!isCancelled) {
+                    computeBounds(data);
                     setTerritories(data.features);
                 }
             });
@@ -112,6 +182,10 @@ export default function Globe({ aspect, cultures, groups, country }) {
             const viewportWidth = window.innerWidth;
             const viewportHeight = window.innerHeight;
             return Math.min(viewportWidth, viewportHeight) / 2.2;
+        }
+
+        function removeActiveClassNames(className){
+            return className.trim().split(' ').filter(className => (!className.startsWith('active-g') || className == 'active-g-all') && !className.startsWith('active-sg')).join(' ');
         }
 
         const projection = getInitialProjection();
@@ -162,7 +236,8 @@ export default function Globe({ aspect, cultures, groups, country }) {
                             const subGroupIds = culture.subGroups;
                             const groupIds = getGroupIds(culture);
 
-                            containerRef.current.className = `map ${groupIds.map(groupId => `active-g${groupId}`).join(' ')} ${subGroupIds.map(subGroupId => `active-sg${subGroupId}`).join(' ')}`;
+                            const baseClassName = removeActiveClassNames(containerRef.current.className);
+                            containerRef.current.className = `${baseClassName} ${groupIds.map(groupId => `active-g${groupId}`).join(' ')} ${subGroupIds.map(subGroupId => `active-sg${subGroupId}`).join(' ')}`;
                             //setActiveGroups(groupIds);
                             //setActiveSubGroups(subGroupIds);
                         }
@@ -174,6 +249,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
                     })
                     .on('click', function(event, data) {
                         const slug = data.properties.slug;
+                        containerRef.current.style.height = currentCountrySlugRef.current ? '34vh' : '100vh';
                         setCurrentCountrySlug(slug);
                         const mapSegment = currentAspectRef.current != 'countries' ? `/on/globe/with/${currentAspectRef.current}` : '';
                         const url = `/explore/country/${slug}${mapSegment}`;
@@ -261,10 +337,10 @@ export default function Globe({ aspect, cultures, groups, country }) {
         const zoom = d3.zoom()
             .scaleExtent([1, maxScale])
             .on("zoom", (event) => {
+                //console.log('zoom', event.transform.k);
                 scaleRef.current = event.transform.k;
                 render();
             });
-
 
         const drag = d3.drag()
             .on("start", (event) => {
@@ -291,7 +367,9 @@ export default function Globe({ aspect, cultures, groups, country }) {
             })
             .on("end", () => startInertia());
 
-        svg.call(drag).call(zoom);
+        svg
+            .call(drag)
+            .call(zoom);
 
         function overlaps(a, b) {
             return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
@@ -316,18 +394,67 @@ export default function Globe({ aspect, cultures, groups, country }) {
                 .rotate(rotationRef.current)
                 .scale(baseScale * scaleRef.current);
 
-            svg.selectAll("path").attr("d", path);
+            const viewportRadius =
+                Math.sqrt(
+                    width * width +
+                    height * height
+                ) / 2;
+
+            const visibleAngle =
+                Math.asin(
+                    Math.min(1, viewportRadius / (baseScale * scaleRef.current))
+                );
+            const cosVisible = Math.cos(visibleAngle);
+            const sinVisible = Math.sin(visibleAngle);
+
+            const viewCenterLonLat =
+                projection.invert([width / 2, height / 2]);
+
+            const viewVector =
+                lonLatToVector(viewCenterLonLat);
+
+            svg.selectAll("path").attr("d", data => {
+                const bounds = data._bounds;
+                if (bounds) {
+                    if (bounds && dot(viewVector, bounds.center) < bounds.cosLimit) {
+                        //console.log('skipped', data.properties.name, dot(viewVector, bounds.center), bounds.cosLimit);
+                        return;
+                    }
+
+                    const limit = cosVisible * bounds.cosRadius - sinVisible * bounds.sinRadius;
+                    if (dot(viewVector, bounds.center) < limit) {
+                        return;
+                    }
+                }
+
+                return path(data);
+            });
 
             // --- LABELS ---
             const placed = [];
 
             labelLayer.selectAll("text")
                 .each(function(d) {
+                    //return null;
                     const el = d3.select(this);
 
-                    const centroidGeo = d3.geoCentroid(d);
+                    const bounds = d._bounds;
+                    if (bounds) {
+                        if (dot(viewVector, bounds.center) - bounds.cosLimit < 0.25) {
+                            el.style("opacity", 0);
+                            return;
+                        }
 
-                    const visible =
+                        const limit = cosVisible * bounds.cosRadius - sinVisible * bounds.sinRadius;
+                        if (dot(viewVector, bounds.center) < limit) {
+                            el.style("opacity", 0);
+                            return;
+                        }
+                    }
+
+                    const centroidGeo = d._bounds.centerLonLat;//d3.geoCentroid(d);
+
+                    /*const visible =
                         d3.geoDistance(centroidGeo, [
                             -rotationRef.current[0],
                             -rotationRef.current[1]
@@ -336,13 +463,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
                     if (!visible) {
                         el.style("opacity", 0);
                         return;
-                    }
-
-                    const [x, y] = projection(centroidGeo) || [];
-                    if (!x || !y) {
-                        el.style("opacity", 0);
-                        return;
-                    }
+                    }*/
 
                     const [[x0, y0], [x1, y1]] = path.bounds(d);
                     const area = (x1 - x0) * (y1 - y0);
@@ -354,6 +475,12 @@ export default function Globe({ aspect, cultures, groups, country }) {
                     }
 
                     const fontSize = Math.max(12, Math.min(20, (area * 2 / 5000) + 12));
+
+                    const [x, y] = projection(centroidGeo) || [];
+                    if (!x || !y) {
+                        el.style("opacity", 0);
+                        return;
+                    }
 
                     const labelHeight = fontSize;
                     const labelWidth = el.text().length * fontSize;
@@ -471,7 +598,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
                 tooltipTimeout = null;
             }, 220); // slightly longer than CSS transition
 
-            containerRef.current.className = 'map';
+            containerRef.current.className = removeActiveClassNames(containerRef.current.className);
             setHoveredId(null);
             if (tooltipAnimationFrame) {
                 cancelAnimationFrame(tooltipAnimationFrame);
@@ -577,7 +704,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
                             d3.zoomIdentity.scale(scaleRef.current)
                         );
 
-                        containerRef.current.style.removeProperty('height');
+                        //containerRef.current.style.removeProperty('height');
                         isAnimating = false;
                     }
                 }
@@ -598,6 +725,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
             stopInertia();
 
             const heightInVh = country ? 34 : 100;
+            //console.log('initial heightInVh ', heightInVh);
             //containerRef.current.style.height = `${containerHeight}vh`;
 
             const width = containerRef.current.clientWidth;
@@ -657,7 +785,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
                             d3.zoomIdentity.scale(scaleRef.current)
                         );
 
-                        containerRef.current.style.removeProperty('height');
+                        //containerRef.current.style.removeProperty('height');
                         //setContainerHeight(34);
                         console.log('number of frames', ++numFrames);
                         isAnimating = false;
@@ -746,7 +874,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
     }, [territories, culturesById, groupIdsBySubGroupId, currentCountrySlug]);
 
     // Hide tooltip when clicking/tapping outside the map. Clicking on a path stops propagation so won't hide.
-    useEffect(() => {
+    /*useEffect(() => {
         function onDocClick(e) {
             if (containerRef.current && !containerRef.current.contains(e.target)) {
                 hideTooltip();
@@ -755,7 +883,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
         document.addEventListener('click', onDocClick);
         return () => document.removeEventListener('click', onDocClick);
-    }, []);
+    }, []);*/
 
     function handleAspectChange(event) {
         const next = event.target.value || '';
@@ -770,28 +898,53 @@ export default function Globe({ aspect, cultures, groups, country }) {
         Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
     }
 
+    function selectCountry(slug) {
+        containerRef.current.style.height = currentCountrySlug ? '34vh' : '100vh';
+        setCurrentCountrySlug(slug);
+        Inertia.get(getCountryUrl(slug), {}, { preserveState: true, preserveScroll: true, only: ["country"] });
+    }
+
+    function getCountryUrl(slug) {
+        const mapSegment = currentAspect != 'countries' ? `/on/globe/with/${currentAspect}` : '';
+        const url = `/explore/country/${slug}${mapSegment}`;
+        return url;
+    }
+
     // React handler for dropdown
     function handleSelect(e) {
         const slug = e.target.value;
-        setCurrentCountrySlug(slug);
-        const mapSegment = currentAspect != 'countries' ? `/on/globe/with/${currentAspect}` : '';
-        const url = `/explore/country/${slug}${mapSegment}`;
-        Inertia.get(url, {}, { preserveState: true, preserveScroll: true, only: ["country"] });
+        selectCountry(slug);
     }
 
     function handleExpand(event) {
+        containerRef.current.style.height = `34vh`;
         setCurrentCountrySlug('');
         const mapSegment = currentAspect != 'countries' ? `/with/${currentAspect}` : '';
-        const url = `/explore/globe`;
+        const url = `/explore/globe${mapSegment}`;
         Inertia.get(url, {}, { preserveState: true, preserveScroll: true, only: ["country"] });
+    }
+
+    function getAspectName(){
+        switch (aspect){
+            case 'regions':
+                return 'Regions';;
+            case 'languages':
+                return 'Language Families';
+            case 'scripts':
+                return 'Scripts';
+            case 'religions':
+                return 'Religions';
+            default:
+                return 'Federations'
+        }
     }
 
     // height: `${100 - progress * 66}vh`,
     return (
-        <div className={country != null ? 'territory-details' : 'explore'} style={{width: "100%", height: "100vh", display: "flex", flexDirection: "column"}}>
+        <div className={currentCountrySlug ? 'territory-details' : 'explore'} style={{width: "100%", height: "100vh", display: "flex", flexDirection: "column"}}>
             <div
                 ref={containerRef}
-                className={'map'}>
+                className={'map' + (showAllGroups ? ' active-g-all' : '')}>
                 <div className="title">
                     <h1>Explore<br /><em>Altera</em></h1>
                     {/* aspect switcher combobox */}
@@ -802,8 +955,16 @@ export default function Globe({ aspect, cultures, groups, country }) {
                             <option value="regions">Regions</option>
                             <option value="languages">Languages</option>
                             <option value="scripts">Scripts</option>
+                            {/*<option value="religions">Religions</option>*/}
                         </select>
                     </div>
+                    <label className={"show-all-groups-switcher"}>
+                        <div className={"switch"}>
+                            <input id={"show-all-groups"} type={"checkbox"} value={showAllGroups} onChange={e => setShowAllGroups(e.target.checked)}/>
+                            <div className={"slider round"} htmlFor={"show-all-groups"}></div>
+                        </div>
+                        <div className={"label"} htmlFor={"show-all-groups"}>Show all {getAspectName()}</div>
+                    </label>
                     {/* culture selector
                     <div style={{marginTop: '8px'}}>
                         <label htmlFor="culture-select">Look for a territory</label>
@@ -835,7 +996,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
             <Tooltip ref={tooltipRef} territory={hoveredTerritory} culture={hoveredCulture} aspect={aspect} groups={hoveredGroups} subGroups={hoveredSubGroups}/>
             {country != null ? <div className={"expand"}><button onClick={handleExpand}>Expand</button></div> : null}
-            {country != null ? <Almanach country={country}/> : null}
+            {country != null ? <Almanach country={country} selectCountry={selectCountry} getCountryUrl={getCountryUrl}/> : null}
         </div>
     );
 }

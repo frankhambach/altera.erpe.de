@@ -19,7 +19,7 @@ class FederatedState extends Model
         'type' => FederatedStateType::class,
     ];
 
-    protected $fillable = ['federalStateId', 'code', 'slug', 'type'];
+    protected $fillable = ['capital', 'code', 'federalStateId', 'slug', 'type'];
 
     public function culture()
     {

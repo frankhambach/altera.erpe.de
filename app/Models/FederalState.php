@@ -23,7 +23,7 @@ class FederalState extends Model
         'type' => FederalStateType::class,
     ];
 
-    protected $fillable = ['slug', 'type'];
+    protected $fillable = ['capital', 'slug', 'type'];
 
     public function country()
     {

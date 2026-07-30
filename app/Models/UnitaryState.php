@@ -21,7 +21,7 @@ class UnitaryState extends Model
         'type' => UnitaryStateType::class,
     ];
 
-    protected $fillable = ['slug', 'type'];
+    protected $fillable = ['capital', 'slug', 'type'];
 
     public function country()
     {

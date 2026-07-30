@@ -26,6 +26,8 @@ return new class extends Migration
         Schema::create('cultures', function (Blueprint $table) {
             $table->id();
             $table->string('slug');
+            $table->integer('area')->unsigned()->nullable();
+            $table->integer('population')->unsigned()->nullable();
             $table->morphs('state');
             $table->timestamps();
 

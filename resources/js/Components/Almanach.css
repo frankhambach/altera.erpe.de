@@ -2,7 +2,8 @@
     display: grid;
     grid-template: "overview country country-otl" auto
                    "overview language language-otl" auto
-                   "overview script script-otl" 1fr / 15% 42.5% 42.5%;
+                   "overview script script-otl" 1fr / 20% 40% 40%;
+    margin: 0 15% 0 15%;
 }
 
 .almanach h1 {
@@ -11,65 +12,126 @@
     font-size: 2.5rem;
     line-height: .9em;
     margin: 1rem 0;
+    text-transform: uppercase;
 }
 
+.almanach h2 {
+    font-family: "Open Sans", sans-serif;
+    font-optical-sizing: auto;
+    font-weight: 700;
+    font-style: normal;
+    font-variation-settings:
+        "wdth" 100;
+    font-size: 14px;
+    padding: .4rem 0;
+    margin: 0;
+    display: inline-block;
+    color: #C0904F;
+    text-transform: uppercase;
+}
 
 .almanach p {
     margin: 1rem 0;
 }
 
 .almanach .overview {
+    border-right: 1px solid rgb(158, 102, 44);
     grid-area: overview;
-    padding: 0 1rem;
+    display: flex;
+    flex-direction: column;
+    padding: 2rem 2rem 0 2rem;
+}
+
+.almanach .overview-side {
+    display: none;
 }
 
 .almanach .country {
     grid-area: country;
     font-family: 'Cormorant Garamond', serif;
     font-weight: 500;
-    font-size: 1.1rem;
+    font-size: 1.2rem;
+    padding: 2rem;
 }
 
 .almanach .country-otl {
+    grid-area: country-otl;
     background: rgb(227,213,200);
+    padding: 2rem 0 0 0;
 }
 
 .almanach .language {
     grid-area: language;
     font-family: 'Cormorant Garamond', serif;
     font-weight: 500;
-    font-size: 1.1rem;
-}
-
-.almanach .language-otl {
-    background: rgb(227,213,200);
-    font-size: .9rem;
+    font-size: 1.2rem;
+    padding: 0 2rem;
 }
 
 .almanach .script {
     grid-area: script;
+    font-family: 'Cormorant Garamond', serif;
+    font-weight: 500;
+    font-size: 1.2rem;
+    padding: 0 2rem;
 }
 
-.almanach .script-otl {
+.almanach .script-source {
     background: rgb(227,213,200);
 }
 
-.almanach .language-otl {
+.almanach .language-sources, .almanach .script-sources {
+    display: flex;
+    flex-direction: column;
+    background: rgb(227,213,200);
+    font-size: .9rem;
+    padding: 0 0 0 2rem;
+}
+
+.almanach .language-sources {
+    grid-area: language-otl;
+}
+
+.almanach .script-sources {
+    grid-area: script-otl;
+}
+
+.almanach .language-source, .almanach .script-source {
     display: grid;
     grid-template: "wikipedia data" auto / 1fr 1fr;
     grid-gap: 1rem;
-    padding: 0 1rem;
 }
 
-.almanach .language-otl .wikipedia {
+.almanach .language-source .wikipedia, .almanach .script-source .wikipedia {
     grid-area: wikipedia;
+}
+
+.almanach a {
+    transition: all 0.2s ease, visibility 0s;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.almanach a:after {
+    content: ' →';
+}
+.almanach a:hover {
+    font-weight: bold;
+    text-decoration: underline;
+    letter-spacing: 0.05em;
+    /*padding: 0 0 0 1rem;*/
+}
+.almanach .language a:hover {
+    letter-spacing: normal;
 }
 
 table {
     grid-area: data;
-    align-self: start;
     margin: 1rem 0;
 }
+.almanach .language-source table, .almanach .script-source table {
+    align-self: start;
+}
+
 table tr {
     border-bottom: 1px solid rgb(158, 102, 44);
     border-top: 1px solid rgb(158, 102, 44);
@@ -81,7 +143,7 @@ table tr th {
     font-weight: bold;
     width: 50%;
     padding: .1rem 0;
-    font-size: .9rem;
+    font-size: .8rem;
 }
 table tr td {
     width: 50%;
@@ -99,16 +161,92 @@ table tr td a:hover {
 }
 
 .almanach .flag {
-    container-type: inline-size;
+    margin: 1rem 0;
 }
+
 .almanach .flag img {
-    margin-top: 8px;
-    height: 50cqw;/* 150px;*/
+    height: 6rem;/* 150px;*/
     filter: drop-shadow(0 3px 3px #00000033);
 }
 .almanach .flag.shape-vertical_rectangular img {
-    height: 83.3cqw; /* 250px;*/
+    height: 10rem; /* 250px;*/
 }
 .almanach .flag.shape-double_pennon img {
-    height: 66.6cqw; /*200px;*/
+    height: 8rem; /*200px;*/
+}
+.almanach .attribution {
+    font-size: .8rem;
+    font-style: italic;
+    color: #999999;
+    margin: -.5rem 0 1rem 0;
+}
+
+.almanach ul {
+    display: block;
+    list-style-type: disc;
+    margin-block-start: 1em;
+    margin-block-end: 1em;
+    padding-inline-start: 40px;
+    unicode-bidi: isolate;
+}
+
+@media (width <= 2000px) {
+    .almanach {
+        margin: 0 10% 0 10%;
+    }
+}
+
+@media (width <= 1500px) {
+    .almanach {
+        margin: 0 5% 0 5%;
+    }
+}
+
+@media (width <= 1000px) {
+    .almanach {
+        grid-template: "overview overview-side" auto
+                   "country country-otl" auto
+                   "language language-otl" auto
+                   "script script-otl" 1fr / 1fr 1fr;
+        margin: 0;
+    }
+
+    .almanach .overview {
+        border: none;
+    }
+
+    .almanach .overview-side {
+        display: block;
+        grid-area: overview-side;
+        background: rgb(227,213,200);
+    }
+
+    .almanach .language-sources, .almanach .script-sources {
+        padding: 2rem;
+    }
+}
+
+@media (width <= 750px) {
+    .almanach {
+        grid-template: "overview" auto
+                   "country" auto
+                   "country-otl" auto
+                   "language" auto
+                   "language-otl" auto
+                   "script" auto
+                   "script-otl" 1fr / 1fr;
+        margin: 0;
+    }
+
+    .almanach .overview {
+        border: none;
+    }
+
+    .almanach .country-otl {
+        display: none;
+    }
+
+    .almanach .language-sources, .almanach .script-sources {
+        padding: 2rem;
+    }
 }
