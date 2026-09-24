@@ -592,18 +592,18 @@ class ImportLanguoids extends Command
         $maxRowIndex = $creoleSheet->getHighestRow();
         for ($rowIndex = 3; $rowIndex <= $maxRowIndex; $rowIndex++) {
             $creoleName = trim($creoleSheet->getCell([1, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
-            $name = trim($creoleSheet->getCell([2, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
+            $name = trim($creoleSheet->getCell([3, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
             if ($creoleName && $name) {
                 $creoleLanguoid = $this->addOrUpdateMultiLanguoid($creoleName, LanguoidType::Creole);
                 $this->addOrUpdateMultiLanguoid(
-                    $this->getAncestorNames($creoleSheet, 3, 15, $rowIndex)->prepend($name),
+                    $this->getAncestorNames($creoleSheet, 4, 16, $rowIndex)->prepend($name),
                     LanguoidType::Lect,
                     [
-                        'name' => trim($creoleSheet->getCell([16, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                        'notes' => trim($creoleSheet->getCell([20, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                        'status' => $this->readStatus(trim($creoleSheet->getCell([19, $rowIndex])->getValue(), " \n\r\t\v\x00 ")),
-                        'glottologCode' => trim($creoleSheet->getCell([18, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                        'isoCode' => trim($creoleSheet->getCell([17, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
+                        'name' => trim($creoleSheet->getCell([17, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
+                        'notes' => trim($creoleSheet->getCell([21, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
+                        'status' => $this->readStatus(trim($creoleSheet->getCell([20, $rowIndex])->getValue(), " \n\r\t\v\x00 ")),
+                        'glottologCode' => trim($creoleSheet->getCell([19, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
+                        'isoCode' => trim($creoleSheet->getCell([18, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
                         'children' => [$creoleLanguoid],
                     ]
                 );
