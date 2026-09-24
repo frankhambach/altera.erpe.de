@@ -38,13 +38,16 @@ class ImportFlags extends Command
         $fileName = $this->argument('spreadsheet');
         $spreadsheet = $reader->load($fileName);
 
+        $destinationDirectory = storage_path('app/public/flags');
+        File::ensureDirectoryExists($destinationDirectory);
+
         $countrySheet = $spreadsheet->getSheetByName('Countries');
         $maxRowIndex = $countrySheet->getHighestRow();
         for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {
             $countryName = $countrySheet->getCell([2, $rowIndex])->getValue() ?? $countrySheet->getCell([3, $rowIndex])->getValue();
             $fileName = $this->option('directory').DIRECTORY_SEPARATOR.$countrySheet->getCell([7, $rowIndex])->getValue();
             $shape = $countrySheet->getCell([8, $rowIndex])->getValue();
-            $isApproved = $countrySheet->getCell([12, $rowIndex])->getValue() == 'Yes';
+            $isApproved = $countrySheet->getCell([12, $rowIndex])->getCalculatedValue() == 'Yes';
             $attribution = $countrySheet->getCell([24, $rowIndex])->getValue() ?? '';
             if ($attribution == '*IRL') {
                 $attribution = '';
@@ -58,16 +61,17 @@ class ImportFlags extends Command
                         ?? TerritoryOfficialName::where('name', $name)->whereIn('territory_type', ['unitary_state', 'federal_state', 'federated_state', 'dependency'])->first();
 
                     if ($territoryName) {
-                        $destinationDirectory = storage_path('app/public/flags');
-                        File::ensureDirectoryExists($destinationDirectory);
                         $destinationFileName = $destinationDirectory.DIRECTORY_SEPARATOR.$territoryName->territory->slug.'.svg';
-                        File::copy($fileName, $destinationFileName);
-                        exec("\"{$this->option('svgCleanerPath')}\" \"$fileName\" \"$destinationFileName\"");
+                        if ($territoryName->name === 'Penang' || $territoryName->name === 'Kyutsu') {
+                            File::copy($fileName, $destinationFileName);
+                        } else {
+                            exec("\"{$this->option('svgCleanerPath')}\" \"$fileName\" \"$destinationFileName\"");
+                        }
 
                         $territoryName->territory->flag()->create(['shape' => $this->readFlagShape($shape), 'attribution' => $attribution]);
                     }
                 } else {
-                    $this->error("File {$fileName} not found for territory {$territoryName}");
+                    $this->error("File {$fileName} not found for territory {$countryName}");
                 }
             }
         }
