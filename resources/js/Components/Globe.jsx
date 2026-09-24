@@ -3,6 +3,10 @@ import * as d3 from "d3";
 import Tooltip from "@/Components/Tooltip";
 import {Inertia} from "@inertiajs/inertia";
 import Almanach from "@/Components/Almanach";
+import {dot, lonLatToVector} from "@/lib/geo/vector";
+import {projectToSphere, rotationFromVectors} from "@/lib/geo/trackball";
+import {getBaseScale} from "@/lib/geo/viewport";
+import {fitRotationAndScale} from "@/lib/geo/fitFeature";
 
 export default function Globe({ aspect, cultures, groups, country }) {
     const [currentAspect, setCurrentAspect] = useState(aspect || '');
@@ -62,23 +66,6 @@ export default function Globe({ aspect, cultures, groups, country }) {
             }))
             .sort((a, b) => a.name.localeCompare(b.name));
     }, [territories]);
-
-    function dot(a, b) {
-        return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
-    }
-
-    function lonLatToVector([lon, lat]) {
-        const λ = lon * Math.PI / 180;
-        const φ = lat * Math.PI / 180;
-
-        const cosφ = Math.cos(φ);
-
-        return [
-            cosφ * Math.cos(λ),
-            cosφ * Math.sin(λ),
-            Math.sin(φ)
-        ];
-    }
 
     useEffect(() => {
         const baseUrl = '/storage/geojson/';
@@ -173,15 +160,9 @@ export default function Globe({ aspect, cultures, groups, country }) {
             const height = containerRef.current.clientHeight;
             return d3.geoOrthographic()
                 .translate([width / 2, height / 2])
-                .scale(getBaseScale(width, height))
+                .scale(getBaseScale())
                 .rotate([0,-30])
                 .clipAngle(90);
-        }
-
-        function getBaseScale(width, height) {
-            const viewportWidth = window.innerWidth;
-            const viewportHeight = window.innerHeight;
-            return Math.min(viewportWidth, viewportHeight) / 2.2;
         }
 
         function removeActiveClassNames(className){
@@ -345,13 +326,13 @@ export default function Globe({ aspect, cultures, groups, country }) {
         const drag = d3.drag()
             .on("start", (event) => {
                 stopInertia();
-                v0 = projectToSphere(event.x, event.y);
+                v0 = pointerToSphere(event.x, event.y);
                 vp = v0;
                 r0 = rotationRef.current.slice();
                 velocity = [0, 0];
             })
             .on("drag", (event) => {
-                const v1 = projectToSphere(event.x, event.y);
+                const v1 = pointerToSphere(event.x, event.y);
                 const delta = rotationFromVectors(v0, v1);
 
                 rotationRef.current = [
@@ -378,7 +359,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
         function render() {
             const width = containerRef.current.clientWidth;
             const height = containerRef.current.clientHeight;
-            const baseScale = getBaseScale(width, height);
+            const baseScale = getBaseScale();
             //console.log('render');
 
             //console.log(width, height, scaleRef.current, baseScale * scaleRef.current);
@@ -607,44 +588,12 @@ export default function Globe({ aspect, cultures, groups, country }) {
         }
 
         // --- Trackball helpers ---
-        function projectToSphere(x, y) {
-            const width = containerRef.current.clientWidth;
-            const height = containerRef.current.clientHeight;
-            const r = getBaseScale(width, height) * scaleRef.current;
-            //const r = Math.min(width, height) / 2;
-            const nx = (x - width / 2) / r;
-            const ny = (y - height / 2) / r;
-            const d = nx * nx + ny * ny;
-
-            if (d > 1) {
-                const s = 1 / Math.sqrt(d);
-                return [nx * s, ny * s, 0];
-            }
-            return [nx, ny, Math.sqrt(1 - d)];
-        }
-
-        function cross(a, b) {
-            return [
-                a[1]*b[2] - a[2]*b[1],
-                a[2]*b[0] - a[0]*b[2],
-                a[0]*b[1] - a[1]*b[0]
-            ];
-        }
-
-        function dot(a, b) {
-            return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
-        }
-
-        function rotationFromVectors(v0, v1) {
-            const axis = cross(v0, v1);
-            const angle = Math.acos(Math.max(-1, Math.min(1, dot(v0, v1))));
-            const k = angle / Math.sqrt(dot(axis, axis) || 1);
-
-            return [
-                axis[1] * k * (180 / Math.PI),
-                axis[0] * k * (180 / Math.PI),
-                0
-            ];
+        function pointerToSphere(x, y) {
+            return projectToSphere(x, y, {
+                width: containerRef.current.clientWidth,
+                height: containerRef.current.clientHeight,
+                radius: getBaseScale() * scaleRef.current
+            });
         }
 
         let v0, vp, r0;
@@ -733,24 +682,12 @@ export default function Globe({ aspect, cultures, groups, country }) {
             const targetHeight = height / heightInVh * 34;
             //console.log(targetHeight, heightInVh, height);
 
-            // --- Compute target rotation first ---
-            const centroid = d3.geoCentroid(feature.geometry);
-            const targetRotation = [-centroid[0], -centroid[1], 0];
-            //console.log('targetRotation = ', targetRotation);
-
-            // --- Use a TEMPORARY projection to compute bounds correctly ---
-            const tempProjection = d3.geoOrthographic()
-                .rotate(targetRotation)
-                .scale(getBaseScale(width, targetHeight) /* * scaleRef.current*/);
-
-            const tempPath = d3.geoPath(tempProjection);
-
-            const [[x0, y0], [x1, y1]] = tempPath.bounds(feature.geometry);
-
-            const dx = x1 - x0;
-            const dy = y1 - y0;
-
-            const targetK = Math.max(1, Math.min(maxScale, Math.min(width / dx, targetHeight / dy) * 0.8));// / baseScale;
+            const {rotation: targetRotation, scale: targetK} = fitRotationAndScale(feature, {
+                width,
+                height: targetHeight,
+                baseScale: getBaseScale(),
+                maxScale
+            });
 
             const startRotation = rotationRef.current;
             const rotateInterp = d3.interpolate(startRotation, targetRotation);
@@ -806,27 +743,15 @@ export default function Globe({ aspect, cultures, groups, country }) {
         }
 
         function focusCountryImmediately(feature){
-            const width = containerRef.current.clientWidth;
-            const height = containerRef.current.clientHeight;
+            const {rotation, scale} = fitRotationAndScale(feature, {
+                width: containerRef.current.clientWidth,
+                height: containerRef.current.clientHeight,
+                baseScale: getBaseScale(),
+                maxScale
+            });
 
-            const centroid = d3.geoCentroid(feature.geometry);
-            const targetRotation = [-centroid[0], -centroid[1], 0];
-
-            const tempProjection = d3.geoOrthographic()
-                .rotate(targetRotation)
-                .scale(getBaseScale(width, height));
-
-            const tempPath = d3.geoPath(tempProjection);
-
-            const [[x0, y0], [x1, y1]] = tempPath.bounds(feature.geometry);
-
-            const dx = x1 - x0;
-            const dy = y1 - y0;
-
-            const k = Math.max(1, Math.min(maxScale, Math.min(width / dx, height / dy) * 0.8));// / baseScale;
-
-            rotationRef.current = targetRotation;
-            scaleRef.current = k;
+            rotationRef.current = rotation;
+            scaleRef.current = scale;
 
             svg.call(
                 zoom.transform,
