@@ -8,11 +8,13 @@ import {dot, lonLatToVector} from '@/lib/geo/vector';
  * angular radius, and walking every coordinate to find them is far too slow to
  * do per frame. This runs once, when the GeoJSON arrives.
  *
- * The cap is stored on `feature._bounds`, which mutates the fetched GeoJSON in
- * place. That is how the renderer reads it today; moving it to a lookup keyed
- * by feature id is left for when the scene owns rendering.
+ * Returns a lookup keyed by feature id rather than writing onto the features.
+ * The fetched GeoJSON stays untouched, and a missing entry is then an ordinary
+ * absent key rather than a silently undefined property on someone else's data.
  */
 export function computeFeatureBounds(features) {
+    const boundsById = new Map();
+
     for (const feature of features) {
         const centerLonLat = d3.geoCentroid(feature);
         const center = lonLatToVector(centerLonLat);
@@ -36,15 +38,15 @@ export function computeFeatureBounds(features) {
             sphere() {}
         });
 
-        feature._bounds = {
+        boundsById.set(feature.properties.id, {
             centerLonLat,
             center,
             // Widest angle at which any part of the cap can still be on screen.
             cosLimit: Math.cos(Math.PI / 2 + maxAngle),
             cosRadius: Math.cos(maxAngle),
             sinRadius: Math.sin(maxAngle)
-        };
+        });
     }
 
-    return features;
+    return boundsById;
 }

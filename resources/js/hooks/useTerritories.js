@@ -14,6 +14,8 @@ const RESOLUTIONS = [
     {name: 'medium', file: 'territories.d3.medium.geojson'}
 ];
 
+const NOTHING_LOADED = {territories: null, bounds: new Map(), resolution: null};
+
 /**
  * Gate that only ever lets finer geometry through.
  *
@@ -37,12 +39,13 @@ export function createResolutionGate() {
 /**
  * Load the territory geometries, progressively refining them.
  *
- * Returns the features of the finest resolution received so far, which
- * resolution that is, and the last load error if one occurred.
+ * The features and their bounding caps are held in one piece of state so they
+ * can never be observed out of step. React 17 does not batch updates made from
+ * a promise callback, so two separate setters would render once with new
+ * features and stale bounds.
  */
 export function useTerritories() {
-    const [territories, setTerritories] = useState(null);
-    const [resolution, setResolution] = useState(null);
+    const [data, setData] = useState(NOTHING_LOADED);
     const [error, setError] = useState(null);
 
     const gateRef = useRef(null);
@@ -60,12 +63,15 @@ export function useTerritories() {
                     }
                     return response.json();
                 })
-                .then(data => {
+                .then(loaded => {
+                    // A finer resolution already won; this response is stale.
                     if (isCancelled || !accepts(rank)) return;
 
-                    computeFeatureBounds(data.features);
-                    setTerritories(data.features);
-                    setResolution(name);
+                    setData({
+                        territories: loaded.features,
+                        bounds: computeFeatureBounds(loaded.features),
+                        resolution: name
+                    });
                 })
                 .catch(loadError => {
                     if (isCancelled) return;
@@ -77,5 +83,5 @@ export function useTerritories() {
         return () => { isCancelled = true; };
     }, []);
 
-    return {territories, resolution, error};
+    return {...data, error};
 }
