@@ -4,7 +4,6 @@ import Tooltip from "@/Components/Tooltip";
 import {Inertia} from "@inertiajs/inertia";
 import Almanach from "@/Components/Almanach";
 import {dot, lonLatToVector} from "@/lib/geo/vector";
-import {projectToSphere, rotationFromVectors} from "@/lib/geo/trackball";
 import {getBaseScale} from "@/lib/geo/viewport";
 import {fitRotationAndScale} from "@/lib/geo/fitFeature";
 import {
@@ -24,6 +23,10 @@ import {
     buildTerritoriesBySlug
 } from "@/lib/map/lookups";
 import {useTerritories} from "@/hooks/useTerritories";
+import {createCamera} from "@/lib/globe/Camera";
+
+/** Length of the focus and expand animations, in milliseconds. */
+const ANIMATION_DURATION = 1250;
 
 export default function Globe({ aspect, cultures, groups, country }) {
     const [currentAspect, setCurrentAspect] = useState(aspect || '');
@@ -50,11 +53,19 @@ export default function Globe({ aspect, cultures, groups, country }) {
     const svgRef = useRef();
     const tooltipRef = useRef();
 
-    // camera state (do NOT use React state here)
-    const rotationRef = useRef([0, -30, 0]);
-    const scaleRef = useRef(1);
-
     const maxScale = 10;
+
+    // Camera state deliberately lives outside React; see lib/globe/Camera.
+    // Created once, so it survives the render effect re-running.
+    const cameraRef = useRef(null);
+    if (cameraRef.current === null) {
+        cameraRef.current = createCamera({maxScale});
+    }
+    const camera = cameraRef.current;
+
+    // Panel height animates independently of the camera: dragging the globe
+    // stops the camera, but the panel must still finish opening or closing.
+    const heightAnimationRef = useRef(null);
 
     const territoriesById = useMemo(() => buildTerritoriesById(territories), [territories]);
     const culturesById = useMemo(() => buildCulturesById(cultures), [cultures]);
@@ -184,43 +195,13 @@ export default function Globe({ aspect, cultures, groups, country }) {
             svg.append('circle').attr('class', 'shadow').attr('fill', 'url(#globeGradient)');
         }
 
-        // Zoom
-        const zoom = d3.zoom()
-            .scaleExtent([1, maxScale])
-            .on("zoom", (event) => {
-                //console.log('zoom', event.transform.k);
-                scaleRef.current = event.transform.k;
-                render();
-            });
-
-        const drag = d3.drag()
-            .on("start", (event) => {
-                stopInertia();
-                v0 = pointerToSphere(event.x, event.y);
-                vp = v0;
-                r0 = rotationRef.current.slice();
-                velocity = [0, 0];
+        camera.attachTo(svg, {
+            onChange: render,
+            getViewport: () => ({
+                width: containerRef.current.clientWidth,
+                height: containerRef.current.clientHeight
             })
-            .on("drag", (event) => {
-                const v1 = pointerToSphere(event.x, event.y);
-                const delta = rotationFromVectors(v0, v1);
-
-                rotationRef.current = [
-                    r0[0] + delta[0],
-                    r0[1] + delta[1],
-                    0
-                ];
-
-                const deltap = rotationFromVectors(vp, v1);
-                vp = v1;
-                velocity = [deltap[0], deltap[1]];
-                render();
-            })
-            .on("end", () => startInertia());
-
-        svg
-            .call(drag)
-            .call(zoom);
+        });
 
         function overlaps(a, b) {
             return !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
@@ -238,12 +219,12 @@ export default function Globe({ aspect, cultures, groups, country }) {
             //background
                 .attr("cx", width / 2)
                 .attr("cy", height / 2)
-                .attr("r", baseScale * scaleRef.current);
+                .attr("r", baseScale * camera.scale);
 
             projection
                 .translate([width / 2, height / 2])
-                .rotate(rotationRef.current)
-                .scale(baseScale * scaleRef.current);
+                .rotate(camera.rotation)
+                .scale(baseScale * camera.scale);
 
             const viewportRadius =
                 Math.sqrt(
@@ -253,7 +234,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
             const visibleAngle =
                 Math.asin(
-                    Math.min(1, viewportRadius / (baseScale * scaleRef.current))
+                    Math.min(1, viewportRadius / (baseScale * camera.scale))
                 );
             const cosVisible = Math.cos(visibleAngle);
             const sinVisible = Math.sin(visibleAngle);
@@ -320,7 +301,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
                     const area = (x1 - x0) * (y1 - y0);
 
                     const maxCutoffArea = Math.min(height, width);
-                    if (area < maxCutoffArea + (maxCutoffArea - scaleRef.current * maxCutoffArea) / (maxScale - 1)) {
+                    if (area < maxCutoffArea + (maxCutoffArea - camera.scale * maxCutoffArea) / (maxScale - 1)) {
                         el.style("opacity", 0);
                         return;
                     }
@@ -457,170 +438,79 @@ export default function Globe({ aspect, cultures, groups, country }) {
             }
         }
 
-        // --- Trackball helpers ---
-        function pointerToSphere(x, y) {
-            return projectToSphere(x, y, {
-                width: containerRef.current.clientWidth,
-                height: containerRef.current.clientHeight,
-                radius: getBaseScale() * scaleRef.current
-            });
+        function isPanelAnimating() {
+            return heightAnimationRef.current !== null;
         }
 
-        let v0, vp, r0;
-        let velocity = [0, 0];
-        let inertiaFrame = null;
-
-        function stopInertia() {
-            if (inertiaFrame) {
-                cancelAnimationFrame(inertiaFrame);
+        /** Animate the map container between two heights, in vh. */
+        function animateContainerHeight(fromVh, toVh) {
+            if (heightAnimationRef.current) {
+                cancelAnimationFrame(heightAnimationRef.current);
             }
-        }
 
-        function startInertia() {
-            function step() {
-                velocity[0] *= 0.6;
-                velocity[1] *= 0.6;
+            const interpolateHeight = d3.interpolate(fromVh, toVh);
+            const start = performance.now();
 
-                if (Math.abs(velocity[0]) < 0.01 && Math.abs(velocity[1]) < 0.01) {
-                    return;
+            function step(now) {
+                // rAF reports the frame's start time, which can predate `start`.
+                // Clamping keeps the interpolation from overshooting its range.
+                const t = Math.max(0, Math.min(1, (now - start) / ANIMATION_DURATION));
+
+                containerRef.current.style.height = `${interpolateHeight(t)}vh`;
+
+                // Resizing the container moves the projection's centre, so the
+                // globe has to be redrawn. When the camera is animating too it
+                // is already redrawing every frame, and a second call would
+                // just draw all 1500-odd paths twice.
+                if (!camera.isAnimating()) {
+                    render();
                 }
 
-                rotationRef.current = [
-                    rotationRef.current[0] + velocity[0],
-                    rotationRef.current[1] + velocity[1],
-                    0
-                ];
-
-                render();
-                inertiaFrame = requestAnimationFrame(step);
+                heightAnimationRef.current = t < 1 ? requestAnimationFrame(step) : null;
             }
 
-            inertiaFrame = requestAnimationFrame(step);
+            heightAnimationRef.current = requestAnimationFrame(step);
         }
 
         function expand() {
-            stopInertia();
-
-            const heightInVh = country ? 34 : 100;
-            const heightInterp = d3.interpolate(heightInVh, 100);
-
-            const duration = 1250;
-            const start = performance.now();
-
-            function animate(now) {
-                //console.log(now);
-                const t = Math.min(1, (now - start) / duration);
-                //console.log('t = ', t);
-
-                if (t > 0) {
-                    containerRef.current.style.height = `${heightInterp(t)}vh`;
-
-                    render();
-
-                    if (t === 1) {
-                        svg.call(
-                            zoom.transform,
-                            d3.zoomIdentity.scale(scaleRef.current)
-                        );
-
-                        //containerRef.current.style.removeProperty('height');
-                        isAnimating = false;
-                    }
-                }
-
-                if (t < 1) {
-                    requestAnimationFrame(animate);
-                }
-            }
-
-            isAnimating = true;
-            requestAnimationFrame(animate);
+            animateContainerHeight(country ? 34 : 100, 100);
         }
-
-        let isAnimating = false;
 
         // --- Focus logic (shared by click + dropdown) ---
         function focusCountry(feature) {
-            stopInertia();
-
             const heightInVh = country ? 34 : 100;
-            //console.log('initial heightInVh ', heightInVh);
-            //containerRef.current.style.height = `${containerHeight}vh`;
 
-            const width = containerRef.current.clientWidth;
+            // Fit against the height the container will END at, not the one it
+            // has now, or the country lands at the wrong zoom once the panel
+            // has finished opening.
             const height = containerRef.current.clientHeight;
             const targetHeight = height / heightInVh * 34;
-            //console.log(targetHeight, heightInVh, height);
 
-            const {rotation: targetRotation, scale: targetK} = fitRotationAndScale(feature, {
-                width,
+            const {rotation, scale} = fitRotationAndScale(feature, {
+                width: containerRef.current.clientWidth,
                 height: targetHeight,
                 baseScale: getBaseScale(),
                 maxScale
             });
 
-            const startRotation = rotationRef.current;
-            const rotateInterp = d3.interpolate(startRotation, targetRotation);
-            const kInterp = d3.interpolate(scaleRef.current, targetK);
-            //console.log('targetK = ', targetK, scaleRef.current);
-            const heightInterp = d3.interpolate(heightInVh, 34);
-
-            const duration = 1250;
-            const start = performance.now();
-            //console.log('start = ', start);
-
-            function animate(now) {
-                //console.log(now);
-                const t = Math.min(1, (now - start) / duration);
-                //console.log('t = ', t);
-
-                if (t > 0) {
-                    rotationRef.current = rotateInterp(t);
-                    scaleRef.current = kInterp(t);
-
-                    containerRef.current.style.height = `${heightInterp(t)}vh`;
-
-                    render();
-
-                    if (t === 1) {
-                        svg.call(
-                            zoom.transform,
-                            d3.zoomIdentity.scale(scaleRef.current)
-                        );
-
-                        //containerRef.current.style.removeProperty('height');
-                        //setContainerHeight(34);
-                        isAnimating = false;
-                    }
-                }
-
-                if (t < 1) {
-                    requestAnimationFrame(animate);
-                }
-            }
-
-            isAnimating = true;
-            requestAnimationFrame(animate);
+            camera.tweenTo({rotation, scale, duration: ANIMATION_DURATION});
+            animateContainerHeight(heightInVh, 34);
         }
 
         function focusCountryImmediately(feature){
-            const {rotation, scale} = fitRotationAndScale(feature, {
+            camera.setView(fitRotationAndScale(feature, {
                 width: containerRef.current.clientWidth,
                 height: containerRef.current.clientHeight,
                 baseScale: getBaseScale(),
                 maxScale
-            });
-
-            rotationRef.current = rotation;
-            scaleRef.current = scale;
-
-            svg.call(
-                zoom.transform,
-                d3.zoomIdentity.scale(scaleRef.current)
-            );
+            }));
         }
 
-        const resizeObserver = new ResizeObserver(() => { if (!isAnimating) { render(); } });
+        const resizeObserver = new ResizeObserver(() => {
+            if (!camera.isAnimating() && !isPanelAnimating()) {
+                render();
+            }
+        });
         resizeObserver.observe(containerRef.current);
 
         if (isInitialRendering) {
