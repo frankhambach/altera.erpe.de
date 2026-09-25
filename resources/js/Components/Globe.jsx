@@ -449,7 +449,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
                 tooltipTimeout = null;
             }, 220); // slightly longer than CSS transition
 
-            containerRef.current.className = removeActiveClassNames(containerRef.current.className);
+            containerRef.current.className = stripActiveClasses(containerRef.current.className);
             setHoveredId(null);
             if (tooltipAnimationFrame) {
                 cancelAnimationFrame(tooltipAnimationFrame);
