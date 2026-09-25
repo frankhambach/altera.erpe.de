@@ -54,6 +54,18 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
 
     let boundsById = new Map();
 
+    // Highlight classes live on the <svg>, which React never gives a class to.
+    // They have to share one element: the generated stylesheet matches compound
+    // selectors such as `.active-g-all.active-sg139`.
+    let highlightClassNames = '';
+    let showAllGroups = false;
+
+    function applyHighlightClasses() {
+        svg.attr('class', [showAllGroups ? 'active-g-all' : '', highlightClassNames]
+            .join(' ')
+            .trim());
+    }
+
     function render() {
         const {width, height} = getViewport();
         const baseScale = getBaseScale();
@@ -102,6 +114,24 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
 
     return {
         render,
+
+        /**
+         * Paint everything sharing the hovered territory's groups.
+         *
+         * Pass '' to clear. The class list is rebuilt from scratch each time
+         * rather than edited in place, so there is nothing to parse back out
+         * and no way for a stale token to survive.
+         */
+        setHighlight(classNames) {
+            highlightClassNames = classNames;
+            applyHighlightClasses();
+        },
+
+        /** The "show all groups" switch, which colours every family at once. */
+        setShowAllGroups(enabled) {
+            showAllGroups = enabled;
+            applyHighlightClasses();
+        },
 
         /**
          * Apply new data, classes or selection.

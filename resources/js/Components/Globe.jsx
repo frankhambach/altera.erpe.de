@@ -3,9 +3,11 @@ import * as d3 from "d3";
 import Tooltip from "@/Components/Tooltip";
 import {Inertia} from "@inertiajs/inertia";
 import Almanach from "@/Components/Almanach";
+import MapControls from "@/Components/MapControls";
+import TerritoryLookup from "@/Components/TerritoryLookup";
 import {getBaseScale} from "@/lib/geo/viewport";
 import {fitRotationAndScale} from "@/lib/geo/fitFeature";
-import {getGroupIds, highlightClasses, stripActiveClasses} from "@/lib/map/classNames";
+import {getGroupIds, highlightClasses} from "@/lib/map/classNames";
 import {countryUrl, globeUrl} from "@/lib/map/urls";
 import {
     buildCountryList,
@@ -161,11 +163,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
         const id = feature.properties.id;
         const culture = culturesById.get(id);
 
-        if (culture) {
-            containerRef.current.className =
-                stripActiveClasses(containerRef.current.className)
-                + ' ' + highlightClasses(culture, groupIdsBySubGroupId);
-        }
+        sceneRef.current?.setHighlight(culture ? highlightClasses(culture, groupIdsBySubGroupId) : '');
 
         setHoveredId(id);
         tooltip.showAt(event);
@@ -173,7 +171,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
     function handleLeave() {
         tooltip.hide();
-        containerRef.current.className = stripActiveClasses(containerRef.current.className);
+        sceneRef.current?.setHighlight('');
         setHoveredId(null);
     }
 
@@ -200,6 +198,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
         });
 
         sceneRef.current = scene;
+        scene.setShowAllGroups(showAllGroups);
 
         camera.attachTo(d3.select(svgRef.current), {onChange: scene.render, getViewport});
 
@@ -217,6 +216,10 @@ export default function Globe({ aspect, cultures, groups, country }) {
             sceneRef.current = null;
         };
     }, []);
+
+    useEffect(() => {
+        sceneRef.current?.setShowAllGroups(showAllGroups);
+    }, [showAllGroups]);
 
     // Feed the scene, then move the camera if the selection changed.
     useEffect(() => {
@@ -271,72 +274,30 @@ export default function Globe({ aspect, cultures, groups, country }) {
         return countryUrl(slug, currentAspect);
     }
 
-    // React handler for dropdown
-    function handleSelectFromDropdown(e) {
-        selectCountry(e.target.value);
-    }
-
     function handleExpand(event) {
         containerRef.current.style.height = `${PANEL_OPEN_HEIGHT}vh`;
         setCurrentCountrySlug('');
         Inertia.get(globeUrl(currentAspect), {}, { preserveState: true, preserveScroll: true, only: ["country"] });
     }
 
-    function getAspectName(){
-        switch (aspect){
-            case 'regions':
-                return 'Regions';;
-            case 'languages':
-                return 'Language Families';
-            case 'scripts':
-                return 'Scripts';
-            case 'religions':
-                return 'Religions';
-            default:
-                return 'Federations'
-        }
-    }
-
     return (
         <div className={currentCountrySlug ? 'territory-details' : 'explore'} style={{width: "100%", height: "100vh", display: "flex", flexDirection: "column"}}>
-            <div
-                ref={containerRef}
-                className={'map' + (showAllGroups ? ' active-g-all' : '')}>
-                <div className="title">
-                    <h1>Explore<br /><em>Altera</em></h1>
-                    {/* aspect switcher combobox */}
-                    <div className="aspect-switcher">
-                        <label htmlFor="aspect-select">by </label>
-                        <select id="aspect-select" aria-label="Map view" value={currentAspect} onChange={handleAspectChange}>
-                            <option value="countries">Countries</option>
-                            <option value="regions">Regions</option>
-                            <option value="languages">Languages</option>
-                            <option value="scripts">Scripts</option>
-                            {/*<option value="religions">Religions</option>*/}
-                        </select>
-                    </div>
-                    <label className={"show-all-groups-switcher"}>
-                        <div className={"switch"}>
-                            <input id={"show-all-groups"} type={"checkbox"} value={showAllGroups} onChange={e => setShowAllGroups(e.target.checked)}/>
-                            <div className={"slider round"} htmlFor={"show-all-groups"}></div>
-                        </div>
-                        <div className={"label"} htmlFor={"show-all-groups"}>Show all {getAspectName()}</div>
-                    </label>
-                </div>
-                <div className="territory-lookup">
-                    <label htmlFor={"territory-select"}>Look for a territory</label>
-                    <div className={"territory-switcher"}>
-                        <select
-                            id={"territory-select"}
-                            onChange={handleSelectFromDropdown}
-                            value={currentCountrySlug}
-                        >
-                            {countries.map(c => (
-                                <option key={c.name} value={c.slug}>{c.name}</option>
-                            ))}
-                        </select>
-                    </div>
-                </div>
+            {/* The scene owns this element's descendants and the <svg>'s class
+                attribute; React must not render a class onto the <svg>. */}
+            <div ref={containerRef} className="map">
+                <MapControls
+                    aspect={aspect}
+                    currentAspect={currentAspect}
+                    onAspectChange={handleAspectChange}
+                    showAllGroups={showAllGroups}
+                    onShowAllGroupsChange={setShowAllGroups}
+                />
+
+                <TerritoryLookup
+                    countries={countries}
+                    value={currentCountrySlug}
+                    onSelect={selectCountry}
+                />
 
                 <svg ref={svgRef} style={{width: "100%", height: "100%"}}/>
             </div>

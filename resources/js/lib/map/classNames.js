@@ -57,17 +57,3 @@ export function labelClasses(feature, {culturesById, groupIdsBySubGroupId}) {
 export function highlightClasses(culture, groupIdsBySubGroupId) {
     return `${groupTokens(culture, groupIdsBySubGroupId, 'active-g')} ${subGroupTokens(culture, 'active-sg')}`;
 }
-
-/**
- * Remove highlight classes from a container's class list.
- *
- * `active-g-all` survives: it is the "show all groups" switch, which React
- * owns, not a hover highlight.
- */
-export function stripActiveClasses(className) {
-    return className
-        .trim()
-        .split(' ')
-        .filter(name => (!name.startsWith('active-g') || name === 'active-g-all') && !name.startsWith('active-sg'))
-        .join(' ');
-}

@@ -35,7 +35,7 @@ const Tooltip = forwardRef(function Tooltip({ territory, culture, aspect, groups
                     <div className="language-code">{culture.languoid?.code ?? '—'}</div>
                 </div>
                 <div className="footer">
-                    <div className="language-family-names">{[...new Set(groups.map(group => group.name))].sort().map((groupName, index) => (<div className="language-family-name">{groupName}</div>))}</div>
+                    <div className="language-family-names">{[...new Set(groups.map(group => group.name))].sort().map(groupName => (<div className="language-family-name" key={groupName}>{groupName}</div>))}</div>
                     <div className="script-name">{culture.script}</div>
                 </div>
             </div>
