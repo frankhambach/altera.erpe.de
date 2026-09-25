@@ -23,6 +23,7 @@ import {
     buildTerritoriesById,
     buildTerritoriesBySlug
 } from "@/lib/map/lookups";
+import {useTerritories} from "@/hooks/useTerritories";
 
 export default function Globe({ aspect, cultures, groups, country }) {
     const [currentAspect, setCurrentAspect] = useState(aspect || '');
@@ -41,7 +42,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
     const previousCountrySlugRef = useRef('');
 
-    const [territories, setTerritories] = useState(null);
+    const {territories} = useTerritories();
     const [hoveredId, setHoveredId] = useState(null);
     const [showAllGroups, setShowAllGroups] = useState(false);
 
@@ -74,80 +75,6 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
     // build country list once
     const countries = useMemo(() => buildCountryList(territories), [territories]);
-
-    useEffect(() => {
-        const baseUrl = '/storage/geojson/';
-        const lowResolutionUrl = baseUrl + 'territories.d3.low.geojson';
-        const mediumResolutionUrl = baseUrl + 'territories.d3.medium.geojson';
-        let isCancelled = false;
-
-        function computeBounds(data) {
-            for (const feature of data.features) {
-
-                const centerLonLat = d3.geoCentroid(feature);
-                const centerVector = lonLatToVector(centerLonLat);
-
-                let maxAngle = 0;
-
-                d3.geoStream(feature, {
-
-                    point(lon, lat) {
-
-                        const v = lonLatToVector([lon, lat]);
-
-                        const angle = Math.acos(
-                            Math.max(-1, Math.min(1, dot(centerVector, v)))
-                        );
-
-                        if (angle > maxAngle) {
-                            maxAngle = angle;
-                        }
-                    },
-
-                    lineStart() {
-                    },
-                    lineEnd() {
-                    },
-                    polygonStart() {
-                    },
-                    polygonEnd() {
-                    },
-                    sphere() {
-                    }
-                });
-
-                feature._bounds = {
-                    centerLonLat: centerLonLat,
-                    center: centerVector,
-                    cosLimit: Math.cos(Math.PI / 2 + maxAngle),
-                    cosRadius: Math.cos(maxAngle),
-                    sinRadius: Math.sin(maxAngle)
-                };
-            }
-        }
-
-        // Load low-res first
-        fetch(lowResolutionUrl)
-            .then(response => response.json())
-            .then(data => {
-                if (!isCancelled) {
-                    computeBounds(data);
-                    setTerritories(data.features)
-                };
-            });
-
-        // Then load high-res
-        fetch(mediumResolutionUrl)
-            .then(response => response.json())
-            .then(data => {
-                if (!isCancelled) {
-                    computeBounds(data);
-                    setTerritories(data.features);
-                }
-            });
-
-        return () => { isCancelled = true; };
-    }, []);
 
     useEffect(() => {
         if (!territories) return;
@@ -642,16 +569,12 @@ export default function Globe({ aspect, cultures, groups, country }) {
             const start = performance.now();
             //console.log('start = ', start);
 
-            let numFrames = 0;
-
             function animate(now) {
                 //console.log(now);
                 const t = Math.min(1, (now - start) / duration);
                 //console.log('t = ', t);
 
                 if (t > 0) {
-                    ++numFrames;
-
                     rotationRef.current = rotateInterp(t);
                     scaleRef.current = kInterp(t);
 
@@ -667,7 +590,6 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
                         //containerRef.current.style.removeProperty('height');
                         //setContainerHeight(34);
-                        console.log('number of frames', ++numFrames);
                         isAnimating = false;
                     }
                 }
