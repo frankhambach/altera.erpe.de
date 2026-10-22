@@ -54,6 +54,24 @@ php artisan remove:geometries
 
 ## Architecture
 
+### Domain model
+
+[`DOMAIN.md`](DOMAIN.md) is the canonical description — in-universe meaning, the full state taxonomy, every enum, and what the model cannot yet express. The shape, in brief:
+
+**Country and culture are the two centres, and they meet at the state.** A `Country` is a sovereign entry in the geoscheme: a 3-letter code, a capital, an area, a region, and a polymorphic `state` that is either a `UnitaryState` or a `FederalState`. The state owns the identity — name, flag, geometry — and `Country` is only the geoscheme's handle on it. A `FederalState` is subdivided into `FederatedState`s. A `Dependency` belongs to a `Country` but places itself in the geoscheme, and need not share its area or region with the country it depends on.
+
+**A territory is a role, not a table.** Names, official names, demonyms, flags and geometries are polymorphic rows attached through the traits in `app/Support` and the morph map in `AppServiceProvider`. No territory has a `name` column, so name-based lookup runs backwards — query `TerritoryName`, then follow `->territory`, which is what every importer does. `Country` is in the morph map but is *not* a territory: it has no name, flag or geometry of its own.
+
+**The geoscheme is landmass → continent → region → quarter → area → country.** `quarter` is the one nullable link: a few areas span regions, so they have no quarter and their countries each carry their own region. That is why `countries` and `dependencies` store both `area_id` and `region_id` instead of deriving the region through the area.
+
+**`Culture` is what the map is keyed by.** It hangs `morphOne` off each of the four state types and carries languoid, script, sect and epidoxy, plus area in km² and population. Its slug always equals its territory's slug, and is the URL key for `/explore/country/{slug}`. Every entry in the `cultures` array and every path on the globe is one culture — but only for the three leaf types (`unitary_state`, `federated_state`, `dependency`). A federal state also has a culture; it stands for the federation's lingua franca and is deliberately not drawn.
+
+**Geometry is stored only for those same three leaf types.** Every other territory's geometry — area, quarter, region, continent, landmass, and a federal state — is a union of its constituents, computed and never stored. `HasGeometry` is still declared on the aggregates, so the relation exists and reads empty.
+
+**Languoid ancestry is many-to-many because creoles have several parents.** `parents()`/`children()` through `languoids_languoids` is the source of truth; `family_languoid_id` and `genus_languoid_id` are a derived cache that `import:languoids` nulls wherever the upward walk is ambiguous. Anything that must be right for creoles has to use `parents()`.
+
+**Languoids and scripts carry a `*Source` pointing back at our world** — Glottolog/ISO/Linguasphere codes, Wikidata ids, and for languages an endangerment status. That bridge is the point of the project: the fictional map is a way to see real languages a political map hides. Religions, sects and epidoxies have no equivalent.
+
 ### The aspect abstraction is the centre of the design
 
 `MapController::getMap()` takes four structurally unrelated domains — federal states, language families, regions, scripts — and reshapes each into the **same** vocabulary:
@@ -120,4 +138,9 @@ Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib
 - **React 17**, not 18. No automatic batching outside React event handlers — D3 listeners calling `setState` are not batched.
 - **Vite HMR can serve a stale module** after an edit, and the browser console buffer survives reloads. When verifying a change in the browser, hard reload and confirm behaviour against the DOM rather than trusting the log.
 - **Line endings.** `core.autocrlf=true` with mixed CRLF/LF files means a file can show as modified in `git status` with an empty `git diff`. It stages as no change.
+- **`$flag->culture` queries a column that does not exist.** `territory_flags` has `morphs('territory')`, but `TerritoryFlag` declares `culture()` as a `belongsTo` and no `territory()` morphTo. Writing through `$territory->flag()` works; the inverse looks for `territory_flags.culture_id` and fails in SQL.
+- **`/explore/country/{slug}` throws for a federal state's culture.** The `match` on `stateType` in `getCountry()` has arms for `federated_state`, `unitary_state` and `dependency` only, so a federal state's lingua-franca culture — which the importers do create — raises an `UnhandledMatchError`. Nothing links there, because the globe never draws a federation, but the slug is reachable by hand.
+- **`import:geometries` will accept a federal state.** Its lookup filters on `['unitary_state', 'federal_state', 'federated_state', 'dependency']`, so a feature named after a federation is stored rather than rejected, leaving an aggregate with a stored geometry that competes with the inferred one. The input files are not supposed to contain one.
+- **`TerritoryGeometry` lists `area` as fillable** but `territory_geometries` has no such column.
+- **`/alteradle` is broken.** It reads `$country->state->geometry->land`; the relation is `geometries()` and there is no `land`.
 - `Almanach.jsx` emits two pre-existing React warnings (a missing `key`, and `<tr>` outside `<tbody>`).
