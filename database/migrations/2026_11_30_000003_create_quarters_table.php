@@ -13,7 +13,7 @@ return new class extends Migration
      */
     public function down()
     {
-        Schema::dropIfExists('areas');
+        Schema::dropIfExists('quarters');
     }
 
     /**
@@ -23,16 +23,11 @@ return new class extends Migration
      */
     public function up()
     {
-        Schema::create('areas', function (Blueprint $table) {
+        Schema::create('quarters', function (Blueprint $table) {
             $table->id();
-            $table->string('slug');
-            $table->foreignId('quarter_id')
-                ->nullable()
-                ->constrained()
-                ->onDelete('restrict');
+            $table->string('slug')->unique();
+            $table->foreignId('region_id')->constrained()->restrictOnDelete();
             $table->timestamps();
-
-            $table->unique(['slug']);
         });
     }
 };

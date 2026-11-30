@@ -13,7 +13,7 @@ return new class extends Migration
      */
     public function down()
     {
-        Schema::dropIfExists('continents');
+        Schema::dropIfExists('node_styles');
     }
 
     /**
@@ -23,15 +23,12 @@ return new class extends Migration
      */
     public function up()
     {
-        Schema::create('continents', function (Blueprint $table) {
+        Schema::create('node_styles', function (Blueprint $table) {
             $table->id();
-            $table->string('slug');
-            $table->foreignId('landmass_id')
-                ->constrained()
-                ->onDelete('restrict');
+            $table->foreignId('node_id')->unique()->constrained()->cascadeOnDelete();
+            $table->char('color', 6)->nullable();
+            $table->text('narrative')->nullable();
             $table->timestamps();
-
-            $table->unique(['slug']);
         });
     }
 };

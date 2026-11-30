@@ -4,6 +4,10 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+/**
+ * The real-world counterpart of a node, in any dimension. Languages and scripts
+ * add their own codes in `languoid_sources` and `script_sources`.
+ */
 return new class extends Migration
 {
     /**
@@ -13,7 +17,7 @@ return new class extends Migration
      */
     public function down()
     {
-        Schema::dropIfExists('territory_names');
+        Schema::dropIfExists('sources');
     }
 
     /**
@@ -23,11 +27,12 @@ return new class extends Migration
      */
     public function up()
     {
-        Schema::create('territory_names', function (Blueprint $table) {
+        Schema::create('sources', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('node_id')->unique()->constrained()->cascadeOnDelete();
             $table->string('name');
-            $table->enum('grammatical_number', ['none', 'singular', 'plural']);
-            $table->morphs('territory');
+            $table->text('notes')->nullable();
+            $table->unsignedBigInteger('wikidata_id')->nullable();
             $table->timestamps();
         });
     }

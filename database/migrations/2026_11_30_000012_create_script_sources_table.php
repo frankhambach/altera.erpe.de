@@ -13,7 +13,7 @@ return new class extends Migration
      */
     public function down()
     {
-        Schema::dropIfExists('territory_official_names');
+        Schema::dropIfExists('script_sources');
     }
 
     /**
@@ -23,11 +23,11 @@ return new class extends Migration
      */
     public function up()
     {
-        Schema::create('territory_official_names', function (Blueprint $table) {
+        Schema::create('script_sources', function (Blueprint $table) {
             $table->id();
-            $table->string('name');
-            $table->enum('grammatical_number', ['none', 'singular', 'plural']);
-            $table->morphs('territory');
+            $table->foreignId('source_id')->unique()->constrained()->cascadeOnDelete();
+            $table->char('iso_code', 4)->nullable();
+            $table->string('omniglot_code')->nullable();
             $table->timestamps();
         });
     }

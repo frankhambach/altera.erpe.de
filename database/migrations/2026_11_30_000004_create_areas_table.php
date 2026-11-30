@@ -4,6 +4,11 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+/**
+ * An area that spans regions has no quarter. Its polities then carry their
+ * region themselves, which is why `polities` stores `region_id` as well as
+ * `area_id`.
+ */
 return new class extends Migration
 {
     /**
@@ -13,7 +18,7 @@ return new class extends Migration
      */
     public function down()
     {
-        Schema::dropIfExists('quarters');
+        Schema::dropIfExists('areas');
     }
 
     /**
@@ -23,15 +28,11 @@ return new class extends Migration
      */
     public function up()
     {
-        Schema::create('quarters', function (Blueprint $table) {
+        Schema::create('areas', function (Blueprint $table) {
             $table->id();
-            $table->string('slug');
-            $table->foreignId('region_id')
-                ->constrained()
-                ->onDelete('restrict');
+            $table->string('slug')->unique();
+            $table->foreignId('quarter_id')->nullable()->constrained()->restrictOnDelete();
             $table->timestamps();
-
-            $table->unique(['slug']);
         });
     }
 };

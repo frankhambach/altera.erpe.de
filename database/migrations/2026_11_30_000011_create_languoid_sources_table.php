@@ -13,7 +13,7 @@ return new class extends Migration
      */
     public function down()
     {
-        Schema::dropIfExists('cultures');
+        Schema::dropIfExists('languoid_sources');
     }
 
     /**
@@ -23,15 +23,14 @@ return new class extends Migration
      */
     public function up()
     {
-        Schema::create('cultures', function (Blueprint $table) {
+        Schema::create('languoid_sources', function (Blueprint $table) {
             $table->id();
-            $table->string('slug');
-            $table->integer('area')->unsigned()->nullable();
-            $table->integer('population')->unsigned()->nullable();
-            $table->morphs('state');
+            $table->foreignId('source_id')->unique()->constrained()->cascadeOnDelete();
+            $table->string('status', 32);
+            $table->char('glottolog_code', 8)->nullable();
+            $table->char('iso_code', 3)->nullable();
+            $table->string('linguasphere_code')->nullable();
             $table->timestamps();
-
-            $table->unique(['slug']);
         });
     }
 };
