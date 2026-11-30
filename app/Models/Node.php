@@ -110,6 +110,23 @@ class Node extends Model
         return $this->hasOne(NodeStyle::class);
     }
 
+    /**
+     * The ancestors, itself included, that sit directly below a root: the
+     * second level of the graph, which the map colours as subgroups. A node
+     * with several parent lines, such as a creole, can have several.
+     */
+    public function subGroups(): BelongsToMany
+    {
+        return $this->ancestors()->whereExists(fn ($query) => $query
+            ->selectRaw('1')
+            ->from('node_edges as to_root')
+            ->whereColumn('to_root.child_id', 'nodes.id')
+            ->whereNotExists(fn ($query) => $query
+                ->selectRaw('1')
+                ->from('node_edges as above_root')
+                ->whereColumn('above_root.child_id', 'to_root.parent_id')));
+    }
+
     protected static function booted(): void
     {
         $dimension = static::DIMENSION;
