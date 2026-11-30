@@ -2,126 +2,88 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Dependency;
-use App\Models\FederalState;
-use App\Models\FederatedState;
-use App\Models\TerritoryName;
-use App\Models\UnitaryState;
+use App\Enums\Resolution;
+use App\Models\Polity;
+use App\Support\Import\NameNormalizer;
+use App\Support\Import\PolityDirectory;
 use Illuminate\Console\Command;
-use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Str;
 use MatanYadaev\EloquentSpatial\Objects\Geometry;
 use MatanYadaev\EloquentSpatial\Objects\MultiPolygon;
 use MatanYadaev\EloquentSpatial\Objects\Polygon;
 
+/**
+ * Imports polity geometries at one resolution, then writes every atomic
+ * polity's geometry at that resolution into the GeoJSON file the globe loads.
+ */
 class ImportGeometries extends Command
 {
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Command description';
+    protected $description = 'Import polity geometries at one resolution and write the globe\'s GeoJSON';
 
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
     protected $signature = 'import:geometries {geoJson*} {--resolution=}';
 
-    /**
-     * Execute the console command.
-     *
-     * @return int
-     */
-    public function handle()
+    public function handle(): int
     {
-        $resolution = $this->option('resolution') ?? 'high';
+        $resolution = Resolution::from($this->option('resolution') ?? 'high');
+
+        $directory = new PolityDirectory();
+        $read = [];
         foreach ($this->argument('geoJson') as $fileName) {
-            $this->readGeoJson(File::get($fileName), $resolution);
+            $this->readGeoJson($directory, File::get($fileName), $resolution, $read);
         }
 
-        // After importing, generate a cached GeoJSON for this resolution
         $this->generateGeoJson($resolution);
-        $this->info("GeoJSON for resolution '{$resolution}' generated in storage/app/public/geojson/");
+        $this->info("GeoJSON for resolution '{$resolution->value}' generated in storage/app/public/geojson/");
 
         return Command::SUCCESS;
     }
 
     /**
-     * Generate a GeoJSON FeatureCollection containing all geometries at the given resolution.
-     * Each feature's properties will include id (culture id), name (territory name) and countryName.
+     * Writes `polities.d3.<resolution>.geojson`: one feature per atomic
+     * polity with a geometry, identified by the polity id. `parentName` is the
+     * union's or the parent country's name, for members and dependencies.
      */
-    private function generateGeoJson(string $resolution)
+    private function generateGeoJson(Resolution $resolution): void
     {
-        // load cultures with state geometries at the requested resolution
-        $cultures = \App\Models\Culture::with(['state.geometries' => function ($q) use ($resolution) {
-            $q->where('resolution', $resolution)->select(['id', 'territory_id', 'territory_type', 'geometry']);
-        },
-            'state' => function (MorphTo $morphTo) {
-                $morphTo->morphWith([
-                    UnitaryState::class => ['name'],
-                    FederalState::class => ['name'],
-                    FederatedState::class => ['name', 'federalState.name'],
-                    Dependency::class => ['country.state.name'],
-                ]);
-            }])->get();
+        $polities = Polity::atomic()
+            ->with([
+                'geometries' => fn ($query) => $query->where('resolution', $resolution),
+                'names',
+                'parent.names',
+            ])
+            ->orderBy('id')
+            ->get();
 
         $features = [];
-        foreach ($cultures as $culture) {
-            if (! $culture->state) {
-                continue;
-            }
-            if ($culture->state->geometries->count() === 0) {
-                continue;
-            }
-
-            $geom = $culture->state->geometries[0]->geometry;
-            if (! $geom) {
+        foreach ($polities as $polity) {
+            $geometry = $polity->geometries->first()?->geometry;
+            if (! $geometry) {
                 continue;
             }
 
-            // convert geometry object to associative array
-            $geometry = json_decode($geom->toJson(), true);
-
-            $name = $culture->state->name?->name ?? '';
-            $countryName = '';
-            if ($culture->state instanceof FederatedState) {
-                $countryName = $culture->state->federalState->name?->name ?? '';
-            } elseif ($culture->state instanceof Dependency) {
-                $countryName = $culture->state->country?->state?->name?->name ?? '';
-            }
-
-            if ($culture->state instanceof UnitaryState || $culture->state instanceof FederatedState || $culture->state instanceof Dependency) {
-                $features[] = [
-                    'type' => 'Feature',
-                    'geometry' => $this->rewindGeometry($geometry),
-                    'properties' => [
-                        'id' => $culture->id,
-                        'name' => $name,
-                        'countryName' => $countryName,
-                        'slug' => $culture->state->slug,
-                    ],
-                ];
-            }
+            $features[] = [
+                'type' => 'Feature',
+                'geometry' => $this->rewindGeometry(json_decode($geometry->toJson(), true)),
+                'properties' => [
+                    'id' => $polity->id,
+                    'name' => $polity->nameText() ?? '',
+                    'parentName' => $polity->parent?->nameText() ?? '',
+                    'slug' => $polity->slug,
+                ],
+            ];
         }
-
-        $collection = ['type' => 'FeatureCollection', 'features' => $features];
 
         $outDir = storage_path('app/public/geojson');
-        if (! File::exists($outDir)) {
-            File::makeDirectory($outDir, 0755, true);
-        }
+        File::ensureDirectoryExists($outDir);
 
-        $fileName = 'territories.d3.'.$resolution.'.geojson';
+        $fileName = "polities.d3.{$resolution->value}.geojson";
         $tmp = $outDir.DIRECTORY_SEPARATOR.$fileName.'.tmp';
         $final = $outDir.DIRECTORY_SEPARATOR.$fileName;
 
-        // write atomically
-        File::put($tmp, json_encode($collection));
+        // Written next to the target, then moved, so the globe never loads a
+        // half-written file.
+        File::put($tmp, json_encode(['type' => 'FeatureCollection', 'features' => $features]));
         if (File::exists($final)) {
             File::delete($final);
         }
@@ -146,27 +108,41 @@ class ImportGeometries extends Command
         return $sum > 0; // true = clockwise
     }
 
-    private function normalizeFeatureId(string $id): string
-    {
-        return Str::of($id)->rtrim('+')->before('(');
-    }
-
-    private function readGeoJson(string $geoJson, string $resolution)
+    /**
+     * Stores each feature on the polity it names, replacing that polity's
+     * geometry at this resolution. A union's land is the union of its
+     * members', so a feature naming one is refused. Several features naming
+     * one polity in the same run are its pieces, and are combined.
+     *
+     * @param  array<int, MultiPolygon>  $read  polity id => geometry stored in this run
+     */
+    private function readGeoJson(PolityDirectory $directory, string $geoJson, Resolution $resolution, array &$read): void
     {
         $featureCollection = json_decode($geoJson);
         foreach ($featureCollection->features as $feature) {
-            $name = $this->normalizeFeatureId($feature->properties->id);
-            $territoryName = TerritoryName::where('name', $name)->whereIn('territory_type', ['unitary_state', 'federal_state', 'federated_state', 'dependency'])->first();
-            if (! $territoryName) {
-                $this->warn("Could not find territory for $name");
-            } else {
-                $geometry = Geometry::fromJson(json_encode($feature->geometry), 4326);
-                if ($geometry instanceof Polygon) {
-                    $geometry = new MultiPolygon([$geometry], 4326);
-                }
+            $name = NameNormalizer::feature($feature->properties->id);
+            $candidates = $directory->candidates($name);
+            $polity = $candidates->first(fn (Polity $polity) => $polity->kind->isAtomic());
+            if (! $polity) {
+                $this->warn($candidates->isEmpty()
+                    ? "Could not find territory for $name"
+                    : "Refusing a geometry for $name, which is a union of members");
 
-                $territoryName->territory->geometries()->create(['geometry' => $geometry, 'resolution' => $resolution]);
+                continue;
             }
+
+            $geometry = Geometry::fromJson(json_encode($feature->geometry), 4326);
+            if ($geometry instanceof Polygon) {
+                $geometry = new MultiPolygon([$geometry], 4326);
+            }
+
+            if (isset($read[$polity->id])) {
+                $this->warn("Several features name $name; their polygons are combined");
+                $geometry = new MultiPolygon([...$read[$polity->id]->getGeometries(), ...$geometry->getGeometries()], 4326);
+            }
+            $read[$polity->id] = $geometry;
+
+            $polity->geometries()->updateOrCreate(['resolution' => $resolution], ['geometry' => $geometry]);
         }
     }
 

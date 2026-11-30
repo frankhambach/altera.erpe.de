@@ -2,182 +2,136 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\ResetsTables;
+use App\Enums\AssignmentRole;
+use App\Enums\Dimension;
+use App\Enums\NameKind;
+use App\Enums\NodeLevel;
+use App\Enums\ScriptCase;
+use App\Enums\ScriptFitting;
+use App\Enums\ScriptFlow;
+use App\Enums\ScriptFormat;
+use App\Enums\ScriptHorizontalOrientation;
+use App\Enums\ScriptType;
+use App\Enums\ScriptVerticalOrientation;
 use App\Models\Script;
-use App\Models\ScriptSource;
-use App\Models\TerritoryName;
+use App\Support\Graph\NodeGraph;
+use App\Support\Import\NameNormalizer;
+use App\Support\Import\PolityDirectory;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
+/** Imports the scripts and assigns each polity its script. */
 class ImportScripts extends Command
 {
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Command description';
+    use ResetsTables;
 
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
+    protected $description = 'Import the scripts and each polity\'s script, replacing both';
+
     protected $signature = 'import:scripts {spreadsheet}';
 
-    /**
-     * Execute the console command.
-     *
-     * @return int
-     */
-    public function handle()
+    public function handle(): int
     {
-        $this->resetTable(Script::class);
-        $this->resetTable(ScriptSource::class);
+        $this->purgeDimension(Dimension::Scripts);
 
-        $reader = new Xlsx();
-        $fileName = $this->argument('spreadsheet');
-        $spreadsheet = $reader->load($fileName);
+        $spreadsheet = (new Xlsx())->load($this->argument('spreadsheet'));
 
-        $scriptSheet = $spreadsheet->getSheetByName('Pantographia');
-        $maxRowIndex = $scriptSheet->getHighestRow();
-        for ($rowIndex = 3; $rowIndex <= $maxRowIndex; $rowIndex++) {
-            $code = $scriptSheet->getCell([4, $rowIndex])->getValue();
-            if ($code) {
-                $name = $scriptSheet->getCell([5, $rowIndex])->getValue();
-                $type = $this->readType($scriptSheet->getCell([7, $rowIndex])->getValue());
-                $case = $this->readCase($scriptSheet->getCell([8, $rowIndex])->getValue());
-                $verticalOrientation = $this->readVerticalOrientation($scriptSheet->getCell([9, $rowIndex])->getValue());
-                $horizontalOrientation = $this->readHorizontalOrientation($scriptSheet->getCell([10, $rowIndex])->getValue());
-                $flow = $this->readFlow($scriptSheet->getCell([11, $rowIndex])->getValue());
-                $fitting = $this->readFitting($scriptSheet->getCell([12, $rowIndex])->getValue());
-                $format = $this->readFormat($scriptSheet->getCell([13, $rowIndex])->getValue());
-                $sourceIsoCode = null;
-                if ($scriptSheet->getStyle([18, $rowIndex])->getFill()->getStartColor()->getARGB() != 'FFD9D9D9') {
-                    $sourceIsoCode = $scriptSheet->getCell([18, $rowIndex])->getValue();
-                }
+        $scripts = $this->readScripts($spreadsheet->getSheetByName('Pantographia'));
+        $this->readAssignments($spreadsheet->getSheetByName('Gaia Polyglotta'), $scripts);
 
-                $sourceName = $scriptSheet->getCell([16, $rowIndex])->getValue();
-                $sourceNotes = $scriptSheet->getCell([20, $rowIndex])->getValue();
-
-                $script = Script::create(['slug' => Str::slug($name), 'code' => $code, 'case' => $case, 'fitting' => $fitting, 'flow' => $flow, 'format' => $format, 'horizontalOrientation' => $horizontalOrientation, 'name' => $name, 'type' => $type, 'verticalOrientation' => $verticalOrientation]);
-                $script->source()->create(['isoCode' => $sourceIsoCode, 'name' => $sourceName, 'notes' => $sourceNotes]);
-            }
-        }
-
-        $languoidSheet = $spreadsheet->getSheetByName('Gaia Polyglotta');
-        $maxRowIndex = $languoidSheet->getHighestRow();
-        for ($rowIndex = 4; $rowIndex <= $maxRowIndex; $rowIndex++) {
-            if ($languoidSheet->getCell([9, $rowIndex])->getValue()) {
-                $cultureName = $this->normalizeCultureName($languoidSheet->getCell([9, $rowIndex])->getValue());
-                if ($cultureName != 'N/A') {
-                    $territoryName = TerritoryName::where('name', $cultureName)->whereIn('territory_type', ['unitary_state', 'federal_state', 'federated_state', 'dependency'])->first();
-                    if (! $territoryName) {
-                        $this->warn("Could not find a state or dependency named $cultureName");
-                    }
-
-                    $scriptName = $languoidSheet->getCell([10, $rowIndex])->getValue();
-                    $script = Script::where('name', $scriptName)->first();
-                    if (! $script) {
-                        $this->warn("Could not find a script named $scriptName");
-                    }
-
-                    if ($territoryName && $script) {
-                        $territoryName->territory->culture->scriptId = $script->id;
-                        $territoryName->territory->culture->save();
-                    }
-                }
-            }
-        }
+        (new NodeGraph())->rebuild(Dimension::Scripts);
 
         return Command::SUCCESS;
     }
 
-    private function normalizeCultureName(string $value): string
+    /** @param  array<string, Script>  $scripts  by name */
+    private function readAssignments(Worksheet $sheet, array $scripts): void
     {
-        $value = Str::before($value, ' (');
-        if (Str::startsWith($value, ['the ', 'The '])) {
-            $value = Str::substr($value, 4);
+        $directory = new PolityDirectory();
+
+        $maxRowIndex = $sheet->getHighestRow();
+        for ($rowIndex = 4; $rowIndex <= $maxRowIndex; $rowIndex++) {
+            if (! $sheet->getCell([9, $rowIndex])->getValue()) {
+                continue;
+            }
+
+            $cultureName = NameNormalizer::culture($sheet->getCell([9, $rowIndex])->getValue());
+            if ($cultureName == 'N/A') {
+                continue;
+            }
+
+            $polity = $directory->find($cultureName);
+            if (! $polity) {
+                $this->warn("Could not find a state or dependency named $cultureName");
+            }
+
+            $scriptName = $sheet->getCell([10, $rowIndex])->getValue();
+            $script = $scripts[$scriptName] ?? null;
+            if (! $script) {
+                $this->warn("Could not find a script named $scriptName");
+            }
+
+            if ($polity && $script) {
+                $polity->assignments()->updateOrCreate(
+                    ['dimension' => Dimension::Scripts, 'role' => AssignmentRole::Primary, 'rank' => 1],
+                    ['nodeId' => $script->id],
+                );
+            }
+        }
+    }
+
+    private function readFlow(string $value): ScriptFlow
+    {
+        return match ($value) {
+            'linear' => ScriptFlow::Linear,
+            'zigzag' => ScriptFlow::ZigZag,
+            default => ScriptFlow::None,
+        };
+    }
+
+    /** @return array<string, Script> by name */
+    private function readScripts(Worksheet $sheet): array
+    {
+        $scripts = [];
+
+        $maxRowIndex = $sheet->getHighestRow();
+        for ($rowIndex = 3; $rowIndex <= $maxRowIndex; $rowIndex++) {
+            $code = $sheet->getCell([4, $rowIndex])->getValue();
+            if (! $code) {
+                continue;
+            }
+
+            $name = $sheet->getCell([5, $rowIndex])->getValue();
+            $script = Script::create(['slug' => Str::slug($name), 'level' => NodeLevel::Script]);
+            $script->names()->create(['kind' => NameKind::Short, 'text' => $name]);
+
+            $script->typology()->create([
+                'code' => $code,
+                'type' => ScriptType::tryFrom((string) $sheet->getCell([7, $rowIndex])->getValue()) ?? ScriptType::None,
+                'case' => ScriptCase::tryFrom((string) $sheet->getCell([8, $rowIndex])->getValue()) ?? ScriptCase::None,
+                'verticalOrientation' => ScriptVerticalOrientation::tryFrom((string) $sheet->getCell([9, $rowIndex])->getValue()) ?? ScriptVerticalOrientation::None,
+                'horizontalOrientation' => ScriptHorizontalOrientation::tryFrom(str_replace('-', '_', (string) $sheet->getCell([10, $rowIndex])->getValue())) ?? ScriptHorizontalOrientation::None,
+                'flow' => $this->readFlow((string) $sheet->getCell([11, $rowIndex])->getValue()),
+                'fitting' => ScriptFitting::tryFrom((string) $sheet->getCell([12, $rowIndex])->getValue()) ?? ScriptFitting::None,
+                'format' => ScriptFormat::tryFrom((string) $sheet->getCell([13, $rowIndex])->getValue()) ?? ScriptFormat::None,
+            ]);
+
+            // A grey cell marks an ISO code the script does not really have.
+            $isoCode = null;
+            if ($sheet->getStyle([18, $rowIndex])->getFill()->getStartColor()->getARGB() != 'FFD9D9D9') {
+                $isoCode = $sheet->getCell([18, $rowIndex])->getValue();
+            }
+            $source = $script->source()->create([
+                'name' => $sheet->getCell([16, $rowIndex])->getValue(),
+                'notes' => $sheet->getCell([20, $rowIndex])->getValue(),
+            ]);
+            $source->scriptSource()->create(['isoCode' => $isoCode]);
+
+            $scripts[$name] ??= $script;
         }
 
-        return $value;
-    }
-
-    private function readCase(string $value): string
-    {
-        return match ($value) {
-            'bicameral' => 'bicameral',
-            'ideocameral' => 'ideocameral',
-            'unicameral' => 'unicameral',
-            default => 'none',
-        };
-    }
-
-    private function readFitting(string $value): string
-    {
-        return match ($value) {
-            'continual' => 'continual',
-            'interpunctual' => 'interpunctual',
-            'interspatial' => 'interspatial',
-            default => 'none',
-        };
-    }
-
-    private function readFlow(string $value): string
-    {
-        return match ($value) {
-            'linear' => 'linear',
-            'zigzag' => 'zig_zag',
-            default => 'none',
-        };
-    }
-
-    private function readFormat(string $value): string
-    {
-        return match ($value) {
-            'columns' => 'columns',
-            'rows' => 'rows',
-            default => 'none',
-        };
-    }
-
-    private function readHorizontalOrientation(string $value): string
-    {
-        return match ($value) {
-            'left-to-right' => 'left_to_right',
-            'right-to-left' => 'right_to_left',
-            default => 'none',
-        };
-    }
-
-    private function readType(string $value): string
-    {
-        return match ($value) {
-            'abjad' => 'abjad',
-            'abugida' => 'abugida',
-            'alphabet' => 'alphabet',
-            'charactery' => 'charactery',
-            'featurary' => 'featurary',
-            'ideatary' => 'ideatary',
-            'syllabary' => 'syllabary',
-            default => 'none',
-        };
-    }
-
-    private function readVerticalOrientation(string $value): string
-    {
-        return match ($value) {
-            'downwards' => 'downwards',
-            'upwards' => 'upwards',
-            default => 'none',
-        };
-    }
-
-    private function resetTable($model)
-    {
-        $model::query()->delete();
-        $tableName = with(new $model)->getTable();
-        DB::statement("ALTER TABLE $tableName AUTO_INCREMENT = 1;");
+        return $scripts;
     }
 }

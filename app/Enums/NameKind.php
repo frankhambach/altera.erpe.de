@@ -10,7 +10,7 @@ enum NameKind: string
     /** The people as a noun: "Kalmarians". */
     case DemonymNoun = 'demonym_noun';
 
-    /** What precedes the demonym in a phrase: "the" in "the Kalmarians". */
+    /** The combining form, as in compounds: "Belgo-" in "Belgo-Kalmarian". */
     case DemonymPrefix = 'demonym_prefix';
 
     /** The long, formal name: "the Kalmarian Commonwealth". */
