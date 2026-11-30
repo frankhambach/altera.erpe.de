@@ -2,26 +2,22 @@
 
 namespace App\Models;
 
-use App\Support\HasGeometry;
-use App\Support\HasName;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Support\HasNames;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Continent extends Model
 {
-    use HasFactory;
-    use HasGeometry;
-    use HasName;
+    use HasNames;
 
     protected $fillable = ['landmassId', 'slug'];
 
-    protected $with = ['name', 'regions'];
-
-    public function landmass()
+    public function landmass(): BelongsTo
     {
         return $this->belongsTo(Landmass::class);
     }
 
-    public function regions()
+    public function regions(): HasMany
     {
         return $this->hasMany(Region::class);
     }

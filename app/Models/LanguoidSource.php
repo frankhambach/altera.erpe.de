@@ -3,20 +3,19 @@
 namespace App\Models;
 
 use App\Enums\LanguoidStatus;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/** A language's real-world codes and endangerment status. */
 class LanguoidSource extends Model
 {
-    use HasFactory;
-
     protected $casts = [
         'status' => LanguoidStatus::class,
     ];
 
-    protected $fillable = ['glottologCode', 'isoCode', 'linguasphereCode', 'name', 'notes', 'status', 'wikidataId'];
+    protected $fillable = ['glottologCode', 'isoCode', 'linguasphereCode', 'status'];
 
-    public function languoid()
+    public function source(): BelongsTo
     {
-        return $this->hasOne(Languoid::class);
+        return $this->belongsTo(Source::class);
     }
 }
