@@ -10,8 +10,8 @@ const GEOJSON_BASE_URL = '/storage/geojson/';
  * quickly, the finer one replaces it when it arrives.
  */
 const RESOLUTIONS = [
-    {name: 'low', file: 'territories.d3.low.geojson'},
-    {name: 'medium', file: 'territories.d3.medium.geojson'}
+    {name: 'low', file: 'polities.d3.low.geojson'},
+    {name: 'medium', file: 'polities.d3.medium.geojson'}
 ];
 
 const NOTHING_LOADED = {territories: null, bounds: new Map(), resolution: null};

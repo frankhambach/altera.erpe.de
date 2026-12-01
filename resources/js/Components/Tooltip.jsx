@@ -9,8 +9,8 @@ const Tooltip = forwardRef(function Tooltip({ territory, culture, aspect, groups
                 <div className="arrow"></div>
                 <div className="state-name">
                     <div className="territory-name">{territory.name}</div>
-                    {territory.countryName ?
-                        <div className="country-name">{territory.countryName}</div> : null}
+                    {territory.parentName ?
+                        <div className="country-name">{territory.parentName}</div> : null}
                 </div>
             </>
         ) : null}

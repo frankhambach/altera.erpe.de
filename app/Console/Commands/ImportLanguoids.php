@@ -18,9 +18,8 @@ use App\Models\Polity;
 use App\Support\Graph\NodeGraph;
 use App\Support\Import\NameNormalizer;
 use App\Support\Import\PolityDirectory;
+use App\Support\JoinsNames;
 use Illuminate\Console\Command;
-use Illuminate\Database\Query\Builder;
-use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +39,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  */
 class ImportLanguoids extends Command
 {
+    use JoinsNames;
     use ResetsTables;
 
     protected $description = 'Import the languages graph and each polity\'s language, replacing both';
@@ -453,15 +453,6 @@ class ImportLanguoids extends Command
     }
 
     /** Joins as `$as` the default short name of the `$type` whose id is in `$idColumn`. */
-    private function joinName(Builder $query, string $as, string $type, string $idColumn): Builder
-    {
-        return $query->leftJoin("names as $as", fn (JoinClause $join) => $join
-            ->on("$as.named_id", '=', $idColumn)
-            ->where("$as.named_type", '=', $type)
-            ->where("$as.kind", '=', NameKind::Short->value)
-            ->whereNull("$as.languoid_id"));
-    }
-
     /**
      * Folds a staged language without any Glottolog code into the group of
      * the same name. Such a row names no language: a polity listed as
