@@ -57,8 +57,8 @@ return new class extends Migration
             $table->unique(['parent_key', 'code']);
         });
 
-        // SQLite cannot add a constraint to an existing table. The test suite
-        // migrates on SQLite, and the model validates the same rules anyway.
+        // SQLite cannot add a constraint to an existing table. The model
+        // validates the same rules, so the schema still works there without them.
         if (DB::getDriverName() === 'sqlite') {
             return;
         }

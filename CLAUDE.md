@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A site about Altera, a fictional world. Its main feature is `/explore/globe`: a D3 orthographic globe of ~1,570 territories, rendered as SVG inside React, which can be coloured by different "aspects" (countries, regions, languages, scripts) and drilled into for per-country detail.
+A site about Altera, a fictional world. Its main feature is `/explore/globe`: a D3 orthographic globe of ~1,570 polities, rendered as SVG inside React, which can be coloured by different dimensions (federations, regions, languages, scripts) and drilled into for per-polity detail.
 
-Laravel 10 + Inertia + React 17, built with Vite 3. Client-rendered only — there is no Inertia SSR entry point. MySQL, with `matanyadaev/laravel-eloquent-spatial` for territory geometry.
+Laravel 10 + Inertia + React 17, built with Vite 3. Client-rendered only — there is no Inertia SSR entry point. MariaDB, with `matanyadaev/laravel-eloquent-spatial` for polity geometry.
 
 The stock Laravel README carries no project-specific information.
 
@@ -23,7 +23,7 @@ npx vitest run resources/js/lib/map           # one directory
 npx vitest run -t "refuses coarse geometry"   # one test by name
 
 php artisan test                              # PHPUnit (Unit + Feature suites)
-php artisan test --filter=AuthenticationTest
+php artisan test --filter=DomainRulesTest
 ```
 
 Both suites pass. PHPUnit runs on MariaDB, not SQLite: the closure and the domain's CHECK constraints need it, so `php artisan test` needs an `altera_testing` database to exist (host and credentials from `.env`). It covers the domain rules, the node graph and both map props; nothing covers the importers yet. There are no model factories besides `UserFactory`: build fixtures with `tests/Support/WorldBuilder`.
@@ -38,10 +38,16 @@ Existing `no-undef` hits for `route` are not bugs — that is Ziggy's runtime gl
 
 ### Importing world data
 
-Content arrives as spreadsheets and GeoJSON, not fixtures or seeders:
+Content arrives as spreadsheets and GeoJSON, not fixtures or seeders. Import everything at once from a JSON manifest naming the files (the format is in `ImportWorld`'s docblock):
 
 ```bash
-php artisan import:countries {spreadsheet} --officialNames= --representations=
+php artisan import:world {manifest.json}
+```
+
+The steps it runs can also be run alone, in this order:
+
+```bash
+php artisan import:polities {spreadsheet} --officialNames= --representations=
 php artisan import:languoids {spreadsheet} --dialects=
 php artisan import:scripts {spreadsheet}
 php artisan import:religions {spreadsheet}
@@ -50,61 +56,67 @@ php artisan import:geometries {geoJson...} --resolution=low|medium|high
 php artisan remove:geometries
 ```
 
-`import:geometries` is also the build step for the map's client-side geometry: it writes `storage/app/public/geojson/territories.d3.<resolution>.geojson`, served to the browser from `/storage/geojson/`.
+`import:geometries` is also the build step for the map's client-side geometry: it writes `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served to the browser from `/storage/geojson/`.
+
+### Checking parity between two builds
+
+`php artisan snapshot:map {dir}` writes the map and detail props of every drawn polity and a copy of the GeoJSON; `node tests/parity/normalize.mjs {snapshot} {out}` replaces ids by slugs and sorts, so two snapshots can be diffed. A full snapshot takes about 2½ minutes. Use it before and after a change to an importer or to the payloads.
 
 ## Architecture
 
 ### Domain model
 
-[`DOMAIN.md`](DOMAIN.md) is the canonical description — in-universe meaning, the full state taxonomy, every enum, and what the model cannot yet express. The shape, in brief:
+[`DOMAIN.md`](DOMAIN.md) is the canonical description — in-universe meaning, every kind and enum, and what the model cannot yet express. The shape, in brief:
 
-**Country and culture are the two centres, and they meet at the state.** A `Country` is a sovereign entry in the geoscheme: a 3-letter code, a capital, an area, a region, and a polymorphic `state` that is either a `UnitaryState` or a `FederalState`. The state owns the identity — name, flag, geometry — and `Country` is only the geoscheme's handle on it. A `FederalState` is subdivided into `FederatedState`s. A `Dependency` belongs to a `Country` but places itself in the geoscheme, and need not share its area or region with the country it depends on.
+**A polity is anything that governs a patch of the map**, in one table: `Polity` with a `PolityKind` — independency, mandate, federation, confederation, the three member kinds (codependency, interdependency, archidistrict) and dependency. Members and dependencies have a `parent_id`. The kind determines the self-rule (derived, never stored), the allowed parent kinds, and the placement: a member takes its area and region from its union; every other kind, a dependency included, places itself.
 
-**A territory is a role, not a table.** Names, official names, demonyms, flags and geometries are polymorphic rows attached through the traits in `app/Support` and the morph map in `AppServiceProvider`. No territory has a `name` column, so name-based lookup runs backwards — query `TerritoryName`, then follow `->territory`, which is what every importer does. `Country` is in the morph map but is *not* a territory: it has no name, flag or geometry of its own.
+**Unions are not drawn.** Federations and confederations are the only non-atomic kinds (`PolityKind::isAtomic()`): their land is their members'. Only atomic polities store geometry, and only they appear on the globe. A union still has names, a flag and assignments; its language is a `lingua_franca`, not a `primary`.
 
-**The geoscheme is landmass → continent → region → quarter → area → country.** `quarter` is the one nullable link: a few areas span regions, so they have no quarter and their countries each carry their own region. That is why `countries` and `dependencies` store both `area_id` and `region_id` instead of deriving the region through the area.
+**The geoscheme is landmass → continent → region → quarter → area → polity.** `quarter` is the one nullable link: a few areas span regions, so they have no quarter and their polities each carry their own region. That is why `polities` stores both `area_id` and `region_id`.
 
-**`Culture` is what the map is keyed by.** It hangs `morphOne` off each of the four state types and carries languoid, script, sect and epidoxy, plus area in km² and population. Its slug always equals its territory's slug, and is the URL key for `/explore/country/{slug}`. Every entry in the `cultures` array and every path on the globe is one culture — but only for the three leaf types (`unitary_state`, `federated_state`, `dependency`). A federal state also has a culture; it stands for the federation's lingua franca and is deliberately not drawn.
+**Taxonomies are graphs of nodes.** Languages, scripts, religions and epidoxies share `nodes` and `node_edges`, scoped by subclasses (`Languoid`, `Script`, `Faith`, `Epidoxy`). `node_edges` is the source of truth; `NodeGraph::rebuild()` derives the closure `node_ancestors` and the cached `nodes.kind` (family, genus, branch, lect, dialect, creole). Creoles have several parents, so anything about families or genera goes through the closure.
 
-**Geometry is stored only for those same three leaf types.** Every other territory's geometry — area, quarter, region, continent, landmass, and a federal state — is a union of its constituents, computed and never stored. `HasGeometry` is still declared on the aggregates, so the relation exists and reads empty.
+**Assignments link the two.** An `Assignment` gives a polity a node of one dimension in a role. A composite foreign key keeps the node in its dimension; the model keeps the level assignable (a language, not a family; a sect, not a religion).
 
-**Languoid ancestry is many-to-many because creoles have several parents.** `parents()`/`children()` through `languoids_languoids` is the source of truth; `family_languoid_id` and `genus_languoid_id` are a derived cache that `import:languoids` nulls wherever the upward walk is ambiguous. Anything that must be right for creoles has to use `parents()`.
+**Names are one morph table for everything.** `names` holds the short name, official name and three demonym forms of polities, geoscheme levels and nodes, each with a grammatical number, optionally in an in-universe language. Nothing has a `name` column, so name-based lookup runs backwards; the importers use `PolityDirectory`.
 
-**Languoids and scripts carry a `*Source` pointing back at our world** — Glottolog/ISO/Linguasphere codes, Wikidata ids, and for languages an endangerment status. That bridge is the point of the project: the fictional map is a way to see real languages a political map hides. Religions, sects and epidoxies have no equivalent.
+**Nodes carry a `Source` pointing back at our world** — Glottolog/ISO/Linguasphere codes and an endangerment status for languages, ISO 15924 for scripts, a Wikidata id for any. That bridge is the point of the project: the fictional map is a way to see real languages a political map hides.
 
-### The aspect abstraction is the centre of the design
+### The dimension abstraction is the centre of the design
 
-`MapController::getMap()` takes four structurally unrelated domains — federal states, language families, regions, scripts — and reshapes each into the **same** vocabulary:
+`App\Map\DimensionMap` takes six structurally unrelated classifications — unions, regions and four taxonomies — and reshapes each into the **same** vocabulary:
 
 ```
 groups[]    { id, name, color, subGroups[] }
-cultures[]  { id, groups[], subGroups[], ... }
+polities[]  { id, groups[], subGroups[], ... }
 ```
 
-Everything downstream is aspect-agnostic as a result. The colour generation, the class names, the hover highlighting and the globe itself only know about groups and subgroups; they never learn what a group *is*.
+Everything downstream is dimension-agnostic as a result. The colour generation, the class names, the hover highlighting and the globe itself only know about groups and subgroups; they never learn what a group *is*. The four taxonomies share one code path, `taxonomy()`, with a small decorator per dimension for what its tooltip reads.
 
-Adding an aspect therefore means: a `case` in `getMap()`, an entry in `resources/js/lib/map/aspects.js`, a block in `Tooltip.jsx`, and the route whitelists in `routes/web.php`. `religions` exists everywhere except the switcher, and is marked `available: false` in `aspects.js` rather than commented out.
+Adding a dimension therefore means: a `Dimension` case with its levels, an importer that creates its nodes, edges and assignments, a decorator in `DimensionMap`, an entry in `resources/js/lib/map/dimensions.js` and a block in `Tooltip.jsx`. The routes follow from the enum. `religions` exists everywhere except the switcher, and is marked `available: false` in `dimensions.js`; `epidoxies` works on the server and is not listed there yet.
+
+The default view's value is `federations`; its switcher label stays "Countries". UI copy is editorial and need not use the code's words.
 
 ### Inertia props are closures on purpose
 
 Both props in `MapController` are closures:
 
 ```php
-'map' => fn () => $this->getMap($aspect),
-'country' => fn () => $this->getCountry($countrySlug),
+'map' => fn () => $this->getMap($dimension),
+'polity' => fn () => (new PolityDetail())->build($politySlug),
 ```
 
-Selecting a country requests `only: ["country"]`, so the expensive `getMap()` query is skipped entirely. Making either prop a plain value would silently run both on every country click. The frontend's `preserveState: true` also keeps the `Globe` component — and therefore the whole D3 scene and camera — alive across these visits.
+Selecting a polity requests `only: ["polity"]`, so the expensive map query is skipped entirely; `ExploreMapTest` asserts it. Making either prop a plain value would silently run both on every click. The frontend's `preserveState: true` also keeps the `Globe` component — and therefore the whole D3 scene and camera — alive across these visits.
+
+The URL stays `/explore/country/{slug}` for every kind of polity; only the identifiers in code were renamed.
 
 ### camelCase props, snake_case columns
 
-Eloquent models extend `App\Models\Model`, which uses Eloquence's `CamelCasing`. Attributes are accessed and serialised in camelCase (`stateType`, `subGroups`, `federatedState`) while the columns stay snake_case. Raw `DB::table()` queries, which `getMap()` uses heavily for speed, bypass this — hence the manual `'subGroups' => ...` keys there.
-
-There is a second, unused `CamelCasing` trait in `app/Support`; the base model uses the Eloquence one.
+Eloquent models extend `App\Models\Model`, which uses Eloquence's `CamelCasing`. Attributes are accessed and serialised in camelCase (`parentId`, `areaKm2`, `grammaticalNumber`) while the columns stay snake_case. Raw `DB::table()` queries, which `DimensionMap` uses for speed, bypass this — hence the manual `'subGroups' => ...` keys there.
 
 ### The map frontend: three owners, one DOM
 
-`resources/js/Components/Globe.jsx` is an orchestrator (~310 lines). The real work is split by *who owns what*:
+`resources/js/Components/Globe.jsx` is an orchestrator (~330 lines). The real work is split by *who owns what*:
 
 - **React** owns the DOM outside `<svg>`, the props, and the tooltip's content.
 - **`lib/globe/GlobeScene.js`** owns everything inside `<svg>` — layers, joins, culling, the render pass. It is constructed **once** and updated through `setData`. Do not reintroduce create-and-update-in-one-pass; that is what previously forced per-layer existence guards, a DOM probe for "is this the first run", and four props mirrored into refs.
@@ -113,19 +125,21 @@ There is a second, unused `CamelCasing` trait in `app/Support`; the base model u
 The scene reaches React handlers through `getHandlers()` at call time (a single `useLatestRef`), which is why listeners bound once on `enter` still see current props.
 
 Layers are appended in fixed paint order and never reordered:
-`circle.background · g.graticules · g.territories · g.current-territories · g.labels · defs · circle.shadow`
+`circle.background · g.graticules · g.polities · g.current-polities · g.labels · defs · circle.shadow`
+
+In the frontend, a **feature** is a GeoJSON feature (`useFeatures`, `featuresById`) and a **polity** is a map entry or the detail payload. A union has no feature; the globe frames it by its members' features (`focusTarget()`).
 
 ### Colouring is generated CSS, not D3 attribute writes
 
-`Pages/ExploreMap.jsx` renders no map. It generates two stylesheets from the group colours (`lib/map/styles/`) and a set of SVG stripe `<pattern>` definitions for territories belonging to several groups at once.
+`Pages/ExploreMap.jsx` renders no map. It generates two stylesheets from the group colours (`lib/map/styles/`) and a set of SVG stripe `<pattern>` definitions for polities belonging to several groups at once.
 
-Highlighting is then one class mutation: territories carry `g<id>`/`sg<id>` classes, and the scene sets `active-g<id>`/`active-sg<id>` on the `<svg>`. The browser recolours hundreds of paths in one style recalculation, with no React render and no D3 loop.
+Highlighting is then one class mutation: polity paths carry `g<id>`/`sg<id>` classes, and the scene sets `active-g<id>`/`active-sg<id>` on the `<svg>`. The browser recolours hundreds of paths in one style recalculation, with no React render and no D3 loop.
 
 **React must never render a `className` onto that `<svg>`.** The scene owns the attribute outright, including `active-g-all` from the "show all groups" switch. They have to share one element because the generated stylesheet matches compound selectors such as `.active-g-all.active-sg139`.
 
 ### Geometry loading and culling
 
-`hooks/useTerritories.js` requests the low- and medium-resolution files in parallel. Responses can arrive in either order, so a resolution gate only ever lets *finer* geometry through — otherwise the smaller coarse file routinely wins on a warm cache and the globe stays blocky. Features and their bounding caps live in one piece of state; React 17 does not batch updates from promise callbacks, so two setters would render once with mismatched data.
+`hooks/useFeatures.js` requests the low- and medium-resolution files in parallel. Responses can arrive in either order, so a resolution gate only ever lets *finer* geometry through — otherwise the smaller coarse file routinely wins on a warm cache and the globe stays blocky. Features and their bounding caps live in one piece of state; React 17 does not batch updates from promise callbacks, so two setters would render once with mismatched data.
 
 Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib/globe/culling.js` rejects most of the world with a dot product, which is what makes redrawing at 60fps affordable. Labels are culled with an extra margin so they do not appear distorted on the rim.
 
@@ -134,13 +148,14 @@ Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib
 ## Things that will bite you
 
 - **d3-geo polygon winding.** A ring wound the wrong way is still a valid polygon — it means the whole sphere *minus* that shape, and silently yields a centroid on the far side and a bounding box covering the viewport. `import:geometries` rewinds on import; test fixtures must be wound correctly by hand.
+- **`names` has no foreign key.** It is a morph, so deleting a polity, a geoscheme level or a node leaves its names behind. Delete them explicitly; the importers do it through `App\Console\Concerns\ResetsTables`.
+- **`import:polities` invalidates everything after it.** It deletes and recreates every polity, so assignments, flags and geometries go with them. Run `import:world`, which always runs the later steps too, rather than `import:polities` alone.
+- **`nodes.kind` is a cache.** Never write it anywhere but `NodeGraph::rebuild()`, and call `rebuild()` after changing a dimension's nodes or edges — until then the closure and the kinds describe the old graph.
+- **NULL in a unique index.** MySQL and MariaDB treat NULLs as distinct, so `polities.parent_key` and `names.languoid_key` are generated columns coalescing to 0. Unique lookups and `updateOrCreate` keys must use the real columns; the generated ones are read-only.
+- **`updateOrCreate` keys are raw column names.** The first array goes into the `WHERE` as written, so camelCase keys fail in SQL even though the model is camelCased. Write through a relation (`$polity->geometries()->updateOrCreate(['resolution' => …], …)`) or use snake_case keys.
+- **The `names` collation ignores case, accents and trailing spaces.** Source files rely on it (`germany`, `He'Sapa`); `PolityDirectory` falls back to a collation query when an exact match fails.
+- **`Artisan::call` reuses command instances** within one process, as `import:world` does. A command must reset its state in `handle()`.
 - **Vitest is pinned to 0.34.** Later versions require Vite 5. `vitest.config.js` is kept separate from `vite.config.js` so the Laravel plugin is not loaded to run tests, and declares the `@` alias that plugin normally supplies.
 - **React 17**, not 18. No automatic batching outside React event handlers — D3 listeners calling `setState` are not batched.
 - **Vite HMR can serve a stale module** after an edit, and the browser console buffer survives reloads. When verifying a change in the browser, hard reload and confirm behaviour against the DOM rather than trusting the log.
 - **Line endings.** `core.autocrlf=true` with mixed CRLF/LF files means a file can show as modified in `git status` with an empty `git diff`. It stages as no change.
-- **`$flag->culture` queries a column that does not exist.** `territory_flags` has `morphs('territory')`, but `TerritoryFlag` declares `culture()` as a `belongsTo` and no `territory()` morphTo. Writing through `$territory->flag()` works; the inverse looks for `territory_flags.culture_id` and fails in SQL.
-- **`/explore/country/{slug}` throws for a federal state's culture.** The `match` on `stateType` in `getCountry()` has arms for `federated_state`, `unitary_state` and `dependency` only, so a federal state's lingua-franca culture — which the importers do create — raises an `UnhandledMatchError`. Nothing links there, because the globe never draws a federation, but the slug is reachable by hand.
-- **`import:geometries` will accept a federal state.** Its lookup filters on `['unitary_state', 'federal_state', 'federated_state', 'dependency']`, so a feature named after a federation is stored rather than rejected, leaving an aggregate with a stored geometry that competes with the inferred one. The input files are not supposed to contain one.
-- **`TerritoryGeometry` lists `area` as fillable** but `territory_geometries` has no such column.
-- **`/alteradle` is broken.** It reads `$country->state->geometry->land`; the relation is `geometries()` and there is no `land`.
-- `Almanach.jsx` emits two pre-existing React warnings (a missing `key`, and `<tr>` outside `<tbody>`).

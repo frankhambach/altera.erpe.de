@@ -318,27 +318,27 @@ class ImportLanguoids extends Command
      */
     private function deriveDialectName(string $languageName, MultiLanguoidSource $source): string
     {
-        $territory = null;
+        $polity = null;
         if ($source->polities()->count() == 1) {
-            $territory = $source->polities()->first();
+            $polity = $source->polities()->first();
         } else {
             $independent = $source->polities()->where(fn (Polity $polity) => $polity->kind !== PolityKind::Dependency);
             if ($independent->count() == 1) {
-                $territory = $independent->first();
+                $polity = $independent->first();
             }
         }
 
-        if (! $territory) {
+        if (! $polity) {
             return '';
         }
 
-        if ($territory->kind === PolityKind::Archidistrict) {
-            $territory = $territory->parent;
+        if ($polity->kind === PolityKind::Archidistrict) {
+            $polity = $polity->parent;
         }
 
-        $adjective = $territory->nameOf(NameKind::DemonymAdjective)?->text;
+        $adjective = $polity->nameOf(NameKind::DemonymAdjective)?->text;
         if ($adjective === null) {
-            return $territory->nameText().' '.$languageName;
+            return $polity->nameText().' '.$languageName;
         }
 
         if ($adjective != $languageName) {
@@ -347,8 +347,8 @@ class ImportLanguoids extends Command
 
         // The language is named after the people: name the dialect after the
         // area instead, where the area's name allows it.
-        if (in_array($territory->kind, [PolityKind::Independency, PolityKind::Mandate], true)) {
-            $areaName = $territory->area->nameText();
+        if (in_array($polity->kind, [PolityKind::Independency, PolityKind::Mandate], true)) {
+            $areaName = $polity->area->nameText();
             if (Str::endsWith($areaName, 'ia')) {
                 return "{$areaName}n $languageName";
             }
@@ -391,7 +391,7 @@ class ImportLanguoids extends Command
      * A sentence on where a family's languages are spoken. `$creoles` switches
      * from the family's own languages to the creoles it contributed to.
      */
-    private function getNarrative(bool $creoles, Languoid $familyLanguoid, $territoryCountPerContinent): string
+    private function getNarrative(bool $creoles, Languoid $familyLanguoid, $polityCountPerContinent): string
     {
         $familyName = $familyLanguoid->nameText();
         $members = $familyLanguoid->descendants();
@@ -399,11 +399,11 @@ class ImportLanguoids extends Command
             ? $members->where('nodes.kind', NodeKind::Creole)->pluck('nodes.id')
             : $members->outsideCreoles()->pluck('nodes.id');
 
-        $territories = $this->territoriesSpeaking($memberIds);
+        $polities = $this->politiesSpeaking($memberIds);
 
-        $continents = $territories->map(fn ($territory) => ['slug' => $territory->continent_slug, 'name' => $territory->continent_name, 'grammaticalNumber' => $territory->continent_grammatical_number])->groupBy('slug')->map(fn ($group) => ['count' => $group->count(), ...$group->first()])->sortBy('slug')->values();
-        $regions = $territories->map(fn ($territory) => ['slug' => $territory->region_slug, 'name' => $territory->region_name, 'grammaticalNumber' => $territory->region_grammatical_number])->unique()->sortBy('slug')->values();
-        $countries = $territories->map(fn ($territory) => ['slug' => $territory->state_slug, 'name' => $territory->state_name, 'grammaticalNumber' => $territory->state_grammatical_number])->unique()->sortBy('slug')->values();
+        $continents = $polities->map(fn ($polity) => ['slug' => $polity->continent_slug, 'name' => $polity->continent_name, 'grammaticalNumber' => $polity->continent_grammatical_number])->groupBy('slug')->map(fn ($group) => ['count' => $group->count(), ...$group->first()])->sortBy('slug')->values();
+        $regions = $polities->map(fn ($polity) => ['slug' => $polity->region_slug, 'name' => $polity->region_name, 'grammaticalNumber' => $polity->region_grammatical_number])->unique()->sortBy('slug')->values();
+        $countries = $polities->map(fn ($polity) => ['slug' => $polity->polity_slug, 'name' => $polity->polity_name, 'grammaticalNumber' => $polity->polity_grammatical_number])->unique()->sortBy('slug')->values();
 
         $narrative = '';
         $title = 'Languages of';
@@ -418,26 +418,26 @@ class ImportLanguoids extends Command
                     $title = 'creole language influenced by';
                 }
 
-                $narrative = "{$territories->first()->languoid_name} is the only $title the {$familyName} family.";
+                $narrative = "{$polities->first()->languoid_name} is the only $title the {$familyName} family.";
             } elseif ($countries->count() <= 10) {
-                $countryLinks = $countries->map(fn ($country) => $this->getTerritoryLink($country, 'country'))->toArray();
+                $countryLinks = $countries->map(fn ($country) => $this->narrativeLink($country, 'country'))->toArray();
                 $narrative = "$title the {$familyName} family can be found in {$this->formatList($countryLinks)}.";
             } else {
-                $mainContinents = $continents->filter(fn ($continent) => 1. * $continent['count'] / $territoryCountPerContinent[$continent['slug']] ?? 0 > .2);
+                $mainContinents = $continents->filter(fn ($continent) => 1. * $continent['count'] / $polityCountPerContinent[$continent['slug']] ?? 0 > .2);
                 if ($mainContinents->count() < $continents->count()) {
-                    $mainContinentLinks = $mainContinents->map(fn ($continent) => $this->getTerritoryLink($continent, 'continent'))->toArray();
+                    $mainContinentLinks = $mainContinents->map(fn ($continent) => $this->narrativeLink($continent, 'continent'))->toArray();
                     $narrative = "$title the {$familyName} family are concentrated mainly in {$this->formatList($mainContinentLinks)}";
                 } elseif ($continents->count() == 1) {
-                    $continentLinks = $continents->map(fn ($continent) => $this->getTerritoryLink($continent, 'continent'))->toArray();
+                    $continentLinks = $continents->map(fn ($continent) => $this->narrativeLink($continent, 'continent'))->toArray();
                     $narrative = "$title the {$familyName} family can be found only in {$this->formatList($continentLinks)}";
                 } else {
-                    $continentLinks = $continents->map(fn ($continent) => $this->getTerritoryLink($continent, 'continent'))->toArray();
+                    $continentLinks = $continents->map(fn ($continent) => $this->narrativeLink($continent, 'continent'))->toArray();
                     $narrative = "$title the {$familyName} family can be found in {$this->formatList($continentLinks)}";
                 }
 
                 if ($regions->count() <= 5) {
                     $regionText = $regions->count() == 1 ? 'region' : 'regions';
-                    $narrative .= ", in the $regionText {$this->formatList($regions->map(fn ($region) => $this->getTerritoryLink($region, 'region'))->toArray())}.";
+                    $narrative .= ", in the $regionText {$this->formatList($regions->map(fn ($region) => $this->narrativeLink($region, 'region'))->toArray())}.";
                 } else {
                     $narrative .= '.';
                 }
@@ -445,11 +445,6 @@ class ImportLanguoids extends Command
         }
 
         return $narrative;
-    }
-
-    private function getTerritoryLink($territory, $territoryType): string
-    {
-        return "[{$this->conjugate($territory['grammaticalNumber'], '', 'the ', 'the ')}{$territory['name']}]($territoryType:{$territory['slug']})";
     }
 
     /** Joins as `$as` the default short name of the `$type` whose id is in `$idColumn`. */
@@ -526,18 +521,54 @@ class ImportLanguoids extends Command
         }
     }
 
+    private function narrativeLink($polity, $type): string
+    {
+        return "[{$this->conjugate($polity['grammaticalNumber'], '', 'the ', 'the ')}{$polity['name']}]($type:{$polity['slug']})";
+    }
+
+    /**
+     * One row per atomic polity speaking one of `$languoidIds`, with its
+     * region and continent and their names. A member lies in its union's
+     * region.
+     *
+     * @param  Collection<int, int>  $languoidIds
+     */
+    private function politiesSpeaking(Collection $languoidIds): Collection
+    {
+        $query = DB::table('assignments')
+            ->join('polities', 'polities.id', '=', 'assignments.polity_id')
+            ->leftJoin('polities as parents', 'parents.id', '=', 'polities.parent_id')
+            ->join('regions', 'regions.id', '=', DB::raw('coalesce(polities.region_id, parents.region_id)'))
+            ->join('continents', 'continents.id', '=', 'regions.continent_id');
+        $this->joinName($query, 'languoid_names', 'node', 'assignments.node_id');
+        $this->joinName($query, 'polity_names', 'polity', 'polities.id');
+        $this->joinName($query, 'region_names', 'region', 'regions.id');
+        $this->joinName($query, 'continent_names', 'continent', 'continents.id');
+
+        return $query
+            ->where('assignments.dimension', Dimension::Languages->value)
+            ->whereIn('assignments.node_id', $languoidIds)
+            ->whereNotIn('polities.kind', array_map(fn (PolityKind $kind) => $kind->value, array_filter(PolityKind::cases(), fn (PolityKind $kind) => $kind->isFederal())))
+            ->orderBy('assignments.id')
+            ->select('languoid_names.text as languoid_name',
+                'polities.slug as polity_slug', 'polity_names.text as polity_name', 'polity_names.grammatical_number as polity_grammatical_number',
+                'regions.slug as region_slug', 'region_names.text as region_name', 'region_names.grammatical_number as region_grammatical_number',
+                'continents.slug as continent_slug', 'continent_names.text as continent_name', 'continent_names.grammatical_number as continent_grammatical_number')
+            ->get();
+    }
+
     private function populateLanguoidFamilyNarratives(): void
     {
         // Polities placing themselves, which are the ones the geoscheme counts.
-        $territoryCountPerContinent = DB::table('polities')
+        $polityCountPerContinent = DB::table('polities')
             ->join('regions', 'regions.id', '=', 'polities.region_id')
             ->join('continents', 'continents.id', '=', 'regions.continent_id')
             ->groupBy('continents.slug')
-            ->selectRaw('continents.slug, count(*) as territory_count')
-            ->pluck('territory_count', 'slug');
+            ->selectRaw('continents.slug, count(*) as polity_count')
+            ->pluck('polity_count', 'slug');
 
         foreach (Languoid::with('names')->where('kind', NodeKind::Family)->get() as $familyLanguoid) {
-            $narrative = trim($this->getNarrative(false, $familyLanguoid, $territoryCountPerContinent).' '.$this->getNarrative(true, $familyLanguoid, $territoryCountPerContinent));
+            $narrative = trim($this->getNarrative(false, $familyLanguoid, $polityCountPerContinent).' '.$this->getNarrative(true, $familyLanguoid, $polityCountPerContinent));
             $familyLanguoid->style()->updateOrCreate([], ['narrative' => $narrative]);
         }
     }
@@ -612,7 +643,7 @@ class ImportLanguoids extends Command
                 if ($cultureName != 'N/A') {
                     $polity = $this->directory->find($cultureName);
                     if ($polity && isset($speakingPolities[$polity->id])) {
-                        $this->warn("Languoid for territory {$polity->nameText()} already exists");
+                        $this->warn("Languoid for polity {$polity->nameText()} already exists");
 
                         continue;
                     }
@@ -695,37 +726,6 @@ class ImportLanguoids extends Command
     private function stagingKey(NodeLevel $level, string $name): string
     {
         return "{$level->value}:$name";
-    }
-
-    /**
-     * One row per atomic polity speaking one of `$languoidIds`, with its
-     * region and continent and their names. A member lies in its union's
-     * region.
-     *
-     * @param  Collection<int, int>  $languoidIds
-     */
-    private function territoriesSpeaking(Collection $languoidIds): Collection
-    {
-        $query = DB::table('assignments')
-            ->join('polities', 'polities.id', '=', 'assignments.polity_id')
-            ->leftJoin('polities as parents', 'parents.id', '=', 'polities.parent_id')
-            ->join('regions', 'regions.id', '=', DB::raw('coalesce(polities.region_id, parents.region_id)'))
-            ->join('continents', 'continents.id', '=', 'regions.continent_id');
-        $this->joinName($query, 'languoid_names', 'node', 'assignments.node_id');
-        $this->joinName($query, 'state_names', 'polity', 'polities.id');
-        $this->joinName($query, 'region_names', 'region', 'regions.id');
-        $this->joinName($query, 'continent_names', 'continent', 'continents.id');
-
-        return $query
-            ->where('assignments.dimension', Dimension::Languages->value)
-            ->whereIn('assignments.node_id', $languoidIds)
-            ->whereNotIn('polities.kind', array_map(fn (PolityKind $kind) => $kind->value, array_filter(PolityKind::cases(), fn (PolityKind $kind) => $kind->isFederal())))
-            ->orderBy('assignments.id')
-            ->select('languoid_names.text as languoid_name',
-                'polities.slug as state_slug', 'state_names.text as state_name', 'state_names.grammatical_number as state_grammatical_number',
-                'regions.slug as region_slug', 'region_names.text as region_name', 'region_names.grammatical_number as region_grammatical_number',
-                'continents.slug as continent_slug', 'continent_names.text as continent_name', 'continent_names.grammatical_number as continent_grammatical_number')
-            ->get();
     }
 
     /**

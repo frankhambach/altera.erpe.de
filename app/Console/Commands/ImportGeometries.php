@@ -125,7 +125,7 @@ class ImportGeometries extends Command
             $polity = $candidates->first(fn (Polity $polity) => $polity->kind->isAtomic());
             if (! $polity) {
                 $this->warn($candidates->isEmpty()
-                    ? "Could not find territory for $name"
+                    ? "Could not find a polity for $name"
                     : "Refusing a geometry for $name, which is a union of members");
 
                 continue;

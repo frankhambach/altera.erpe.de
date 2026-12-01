@@ -8,102 +8,125 @@ for learning about our world by looking at a fictional one, and the data model
 is built around that — every in-universe language and script carries a
 **source** pointing back at its real-world referent.
 
-Two models carry the weight: the **country** (who governs what) and the
-**culture** (who lives there, and how they speak, write and believe). They meet
-at the **state**: a state is both a country's government and a culture's
-bearer.
+Four ideas carry the model:
+
+- **Polities** — every arrangement of power on the map, in one table, with a
+  parent link for members and dependencies (§1).
+- **Taxonomies** — languages, scripts, religions and epidoxies, each a graph of
+  **nodes** of one shared shape (§4).
+- **Assignments** — a polity is given a node of a taxonomy in a role: the
+  language spoken there, the script written, the sect followed (§5).
+- **Dimensions** — every way a polity can be classified, and so every way the
+  globe can be coloured (§7).
+
+Names, with their grammatical number, are one table for everything nameable
+(§3).
 
 This document describes the model as it exists in `app/Models`, `app/Enums`,
-`app/Support` and `database/migrations`. Where the code and the intent diverge,
-§9 says so.
+`app/Support` and `database/migrations`. §9 records what it cannot yet express.
 
 ---
 
-## 1. Territories
+## 1. Polities
 
-A **territory** is anything with an extent on the globe. Territories are not a
-table or a base class — they are a *role*, composed from four traits in
-[`app/Support`](app/Support) and addressed polymorphically through the morph map
-in [`AppServiceProvider`](app/Providers/AppServiceProvider.php:19).
+A [`Polity`](app/Models/Polity.php) is a country, a member of a union, a
+dependency or a mandate — anything that governs a patch of the map. It holds:
 
-| Territory | Morph alias | Name | Official name | Demonym | Flag | Geometry |
-| --- | --- | :-: | :-: | :-: | :-: | :-: |
-| [`Landmass`](app/Models/Landmass.php) | `landmass` | ✓ | | | | ✓ |
-| [`Continent`](app/Models/Continent.php) | `continent` | ✓ | | | | ✓ |
-| [`Region`](app/Models/Region.php) | `region` | ✓ | | | | ✓ |
-| [`Quarter`](app/Models/Quarter.php) | `quarter` | ✓ | | | | ✓ |
-| [`Area`](app/Models/Area.php) | `area` | ✓ | | | | ✓ |
-| [`FederalState`](app/Models/FederalState.php) | `federal_state` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| [`FederatedState`](app/Models/FederatedState.php) | `federated_state` | ✓ | | | ✓ | ✓ |
-| [`UnitaryState`](app/Models/UnitaryState.php) | `unitary_state` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| [`Dependency`](app/Models/Dependency.php) | `dependency` | ✓ | | ✓ | ✓ | ✓ |
+- a unique `slug`, the URL key of `/explore/country/{slug}`;
+- a [`PolityKind`](app/Enums/PolityKind.php) (§1.1);
+- a `parent_id`, for members and dependencies (§1.2);
+- a `code`: three letters at the top level, two under a parent, unique among
+  its siblings; `fullCode()` writes it `ABC-XY`;
+- a `capital`, stored even where it equals the polity's name;
+- an `area_id` and `region_id`, its own geoscheme placement (§2);
+- `area_km2` and `population`.
 
-[`Country`](app/Models/Country.php) is in the morph map but is **not** a
-territory: it has no name, no geometry and no flag of its own. It borrows all
-three from its state (§3).
+Its names, flag and geometries hang off it (§3, §6). There is no separate
+country or culture: what a place speaks, writes and believes is a set of
+assignments on the polity itself (§5).
 
-### 1.1 Names
+### 1.1 Kinds and self-rule
 
-Names are separate rows rather than columns, because they are grammatical
-objects rather than strings.
+Altera classifies a polity along two axes. The first is **self-rule**, of which
+there are three degrees ([`SelfRule`](app/Enums/SelfRule.php)):
 
-- [`TerritoryName`](app/Models/TerritoryName.php) — the everyday name, plus a
-  [`GrammaticalNumber`](app/Enums/GrammaticalNumber.php) of `none`, `singular`
-  or `plural`. The number drives article and verb agreement in prose ("Kyutsu
-  is…", "the Kalmarian Isles are…"). Every territory has exactly one.
-- [`TerritoryOfficialName`](app/Models/TerritoryOfficialName.php) — the long
-  form: the *United States of America* to the name's *America*. Declared on
-  `FederalState` and `UnitaryState`, and populated by
-  `import:countries --officialNames=` for federal states only.
-- [`TerritoryDemonym`](app/Models/TerritoryDemonym.php) — `prefix`, `noun` and
-  `adjective` for the people of the territory. Declared on `FederalState`,
-  `UnitaryState` and `Dependency`; **not** on `FederatedState`.
+- **Sovereignty** — sovereign self-government.
+- **Autonomy** — non-sovereign self-government.
+- **Territory** — limited self-government.
 
-All three are `morphOne` and hang off the territory. Because a territory has no
-name column, name-based lookup runs the other way round: the importers resolve a
-spreadsheet string by querying `TerritoryName` and following `->territory` back
-(see [`ImportGeometries`](app/Console/Commands/ImportGeometries.php:158)).
+The second is the **power arrangement** the polity stands in, which is what
+`kind` stores. Each arrangement implies exactly one degree of self-rule, so the
+degree is derived (`$kind->selfRule()`) and never stored.
 
-### 1.2 Geometry
+| Kind | Power arrangement | Self-rule | Parent |
+| --- | --- | --- | --- |
+| `independency` | Unitary sovereignty: a fully sovereign state governed as one piece | Sovereignty | — |
+| `federation` | Federal sovereignty: a union of codependencies | Sovereignty | — |
+| `confederation` | Confederate sovereignty: a union of interdependencies | Sovereignty | — |
+| `interdependency` | Confederated sovereignty: a sovereign member of a confederation | Sovereignty | confederation |
+| `codependency` | Federated autonomy: a non-sovereign member of a federation | Autonomy | federation |
+| `archidistrict` | Capital territory: the member holding a union's capital | Territory | federation or confederation |
+| `dependency` | Dependent territory: belongs to another polity but lies apart from it | Territory | independency, federation or confederation |
+| `mandate` | Reserve territory, administered by the Society of Nations | Territory | — |
 
-[`TerritoryGeometry`](app/Models/TerritoryGeometry.php) is a `MultiPolygon` in
-SRID 4326, tagged with a [`Resolution`](app/Enums/Resolution.php) of `low`,
-`medium` or `high` and attached `morphMany`, so one territory holds one polygon
-set per resolution.
+**A confederation's members stay sovereign; a federation's do not.** The names
+share their stems for that reason, and the pairing is enforced: a codependency
+cannot sit in a confederation, nor an interdependency in a federation.
 
-Only the three **leaf** territories are given geometry by import: unitary
-states, federated states and dependencies. Every other territory's geometry —
-area, quarter, region, continent, landmass, and **federal state** — is
-*inferred* by unioning its constituents; nothing stores it, and the GeoJSON fed
-to `import:geometries` is not supposed to contain a federal state at all.
-`HasGeometry` is nevertheless declared on the aggregates, so the relation exists
-and reads empty.
+`PolityKind` groups the kinds as the rest of the code needs them:
 
-`import:geometries` doubles as the build step for the client map: it rewinds
-every ring to d3-geo's winding convention and writes
-`storage/app/public/geojson/territories.d3.<resolution>.geojson`.
+- `isFederal()` — federation and confederation, the **unions**;
+- `isMember()` — codependency, interdependency and archidistrict;
+- `isAtomic()` — everything but a union. An atomic polity is a cell of the land
+  partition: its land is not the union of other polities' land. Only atomic
+  polities store geometry, and only they are drawn on the globe. A dependency
+  does not make its parent non-atomic, because it holds land outside the
+  parent's.
+- `inheritsPlacement()` — the members (§1.2).
 
-### 1.3 Flags and colours
+### 1.2 Parents, members and dependencies
 
-[`TerritoryFlag`](app/Models/TerritoryFlag.php) records a
-[`FlagShape`](app/Enums/FlagShape.php) — 28 of them, from `square` through
-`swallowtail` to `wankel_shield` — and an `attribution` string. The artwork is
-not in the database: `import:flags` cleans each SVG and writes it to
-`storage/app/public/flags/<slug>.svg`. Only states and dependencies have flags.
+`parent()` and `children()` link a polity to the one it belongs to. The tree is
+at most one level deep: a dependency of a member, for instance, is refused.
 
-[`TerritoryRepresentation`](app/Models/TerritoryRepresentation.php) holds an
-editorial colour for a territory as a 3-byte integer. It is a morph, but only
-`Region` declares the relation and only regions are populated
-(`import:countries --representations=`). A group with no representation falls
-back to a hash of its name in
-[`MapController`](app/Http/Controllers/MapController.php).
+**A member takes its placement from its union.** It has no `area_id` or
+`region_id` of its own; `effectiveArea()` and `effectiveRegion()` read the
+parent's. Members are the real drawing units inside a union: colouring by
+language splits a federation into its parts, which is precisely the visibility
+the project exists for.
+
+**A dependency places itself.** It carries its own area and region and **need
+not share either with the polity it depends on**. An island held by a country
+on the far side of the world is the normal case, not an exception.
+
+**A union is never drawn.** Its land is its members' land. It still has names,
+a flag, a capital, an area and a population, and it holds assignments: its
+language is a **lingua franca** — the language that serves the union across its
+members, which may be none of their own — while its script and faith are
+ordinary primary assignments. Its almanach page describes it as a federation
+or confederation of its members, and the globe frames it by their outlines.
+
+### 1.3 Where the rules are enforced
+
+Every rule above is enforced twice where the database can express it.
+
+- **The database** checks the row-local rules with `CHECK` constraints on
+  `polities` (a placement is complete or absent, members inherit theirs,
+  dependencies and top-level polities have their own), and unique codes per
+  parent through the generated column `parent_key` (§8).
+- **The model** checks those and the rules that span rows — whether a parent's
+  kind may hold a child of this kind — in a `saving` hook, and throws
+  [`DomainRuleViolation`](app/Exceptions/DomainRuleViolation.php).
+
+[`tests/Unit/Domain/DomainRulesTest.php`](tests/Unit/Domain/DomainRulesTest.php)
+tries every refusal, including raw inserts that bypass the model.
 
 ---
 
 ## 2. The geoscheme
 
 The **Society of Nations** — Altera's United Nations — maintains a geoscheme
-that groups countries. It is a strict containment hierarchy with one deliberate
+that groups polities. It is a strict containment hierarchy with one deliberate
 escape hatch.
 
 ```
@@ -112,247 +135,158 @@ Landmass
     └── Region
         └── Quarter            (optional)
             └── Area
-                └── Country · Dependency
+                └── Polity     (every kind but the members)
 ```
 
 Each level `belongsTo` the one above and `hasMany` below. `Quarter` is the only
 nullable link: `areas.quarter_id` may be null.
 
 **Multi-regional areas.** Most areas sit inside a quarter and therefore inside a
-single region. A few span regions — their countries do not all fall in the same
+single region. A few span regions — their polities do not all fall in the same
 one. Such an area has **no quarter and no region of its own**; instead each of
-its countries carries its own regional placement. This is why `countries` and
-`dependencies` each store *both* `area_id` and `region_id` rather than deriving
-the region through the area. The importer decides it automatically: a quarter is
-created and attached only when every country of the area resolves to one region
-([`ImportCountries`](app/Console/Commands/ImportCountries.php:108)).
+its polities carries its own regional placement. This is why `polities` stores
+*both* `area_id` and `region_id` rather than deriving the region through the
+area. `import:polities` decides it: a quarter is created and attached only when
+every polity of the area lies in one region, and it warns where a quartered
+area's region disagrees with a polity's.
 
-Regions are the geoscheme's presentation unit — the groups of the `regions` map
-aspect, with areas as their subgroups — and the only level carrying an editorial
-colour.
+Regions are the geoscheme's presentation unit — the groups of the `regions`
+dimension, with areas as their subgroups — and the only level carrying an
+editorial colour, `regions.color`.
 
----
-
-## 3. Countries and states
-
-A [`Country`](app/Models/Country.php) is a sovereign entry in the geoscheme. It
-holds:
-
-- a unique 3-letter `code` and a `slug`,
-- a `capital` (null when the capital's name equals the country's),
-- `area_id` and `region_id` — its geoscheme placement (§2),
-- a polymorphic `state`, which is either a `UnitaryState` or a `FederalState`.
-
-The state is where identity lives. `Country` is the geoscheme's handle on it;
-the state is the thing with a name, a flag and a shape.
-
-### 3.1 How states are classified
-
-Altera classifies a state along two axes. The first is **self-rule**, of which
-there are three degrees:
-
-- **Sovereignty** — sovereign self-government.
-- **Autonomy** — non-sovereign self-government.
-- **Territory** — limited self-government.
-
-The second is the **power arrangement** the state stands in. Each arrangement
-implies exactly one degree of self-rule, and it is the arrangement — not the
-degree — that the schema stores, spread across three enums and one model that
-needs no enum at all:
-
-| Power arrangement | Self-rule | Stored as |
-| --- | --- | --- |
-| Unitary sovereignty | Sovereignty | `UnitaryState` · `independency` |
-| Federal sovereignty | Sovereignty | `FederalState` · `federation` |
-| Confederate sovereignty | Sovereignty | `FederalState` · `confederation` |
-| Confederated sovereignty | Sovereignty | `FederatedState` · `interdependency` |
-| Federated autonomy | Autonomy | `FederatedState` · `codependency` |
-| Capital territory | Territory | `FederatedState` · `archidistrict` |
-| Dependent territory | Territory | `Dependency` (no enum) |
-| Reserve territory | Territory | `UnitaryState` · `mandate` |
-
-Two readings follow from the table and are worth keeping in mind, because the
-enum names alone do not give them away:
-
-- **A confederation's members stay sovereign; a federation's do not.** An
-  `interdependency` is a sovereign state inside a `confederation`; a
-  `codependency` is an autonomous, non-sovereign state inside a `federation`.
-  The two names share their stems with the two federal-state types for exactly
-  that reason. Nothing in the schema enforces the pairing, though — a
-  `federation` holding `interdependency` members is representable, and no
-  importer or validation rejects it.
-- **The degree of self-rule is not stored anywhere.** It is a property of the
-  arrangement, derivable from the table above but absent from the schema; there
-  is no self-rule enum and no column for it.
-
-### 3.2 Unitary states
-
-A [`UnitaryState`](app/Models/UnitaryState.php) is governed as one piece. Its
-[`UnitaryStateType`](app/Enums/UnitaryStateType.php) is:
-
-- `independency` — unitary sovereignty, a fully sovereign state;
-- `mandate` — a reserve territory, administered by the Society of Nations, with
-  limited self-government.
-
-Either way it has one geometry, one flag and one culture.
-
-### 3.3 Federal states
-
-A [`FederalState`](app/Models/FederalState.php) is governed as a union of
-federated states. Its [`FederalStateType`](app/Enums/FederalStateType.php) is
-`federation` or `confederation`.
-
-The federal state is the entity that carries the official name, and the one
-whose geometry is a composite of its parts. It also carries a culture of its own
-(§4.1), which stands for the **lingua franca of the federation** rather than for
-any one constituent's language.
-
-A [`FederatedState`](app/Models/FederatedState.php) is a constituent. It has its
-own `slug`, `capital`, flag, geometry and — crucially — **its own culture**. Its
-2-letter `code` is unique only within its federal state; the full code is
-written `FED-XY`. Its
-[`FederatedStateType`](app/Enums/FederatedStateType.php) is:
-
-- `codependency` — federated autonomy: a non-sovereign member of a federation;
-- `interdependency` — confederated sovereignty: a sovereign member of a
-  confederation;
-- `archidistrict` — a capital territory, holding the federal capital, with
-  limited self-government. When `import:languoids` derives a dialect's name from
-  the territory that speaks it, an archidistrict is substituted by its federal
-  state ([`ImportLanguoids`](app/Console/Commands/ImportLanguoids.php:260)), so
-  the dialect is named after the federation rather than after the capital
-  district.
-
-Federated states are the real drawing units inside a federation: colouring by
-language splits a federation into its parts, which is precisely the visibility
-the project exists for.
-
-### 3.4 Dependencies
-
-A [`Dependency`](app/Models/Dependency.php) `belongsTo` a `Country` but sits in
-the geoscheme independently — it carries its own `area_id` and `region_id` and
-**need not share either with the country it depends on**. An island held by a
-country on the far side of the world is the normal case, not an exception.
-
-It has a `slug`, a 2-letter `code` (written `ABC-XY` with the parent country's
-code), a `capital`, a name, a demonym, a flag, a geometry and a culture.
-
-### 3.5 What actually gets drawn
-
-The globe draws one path per culture-bearing leaf territory: **unitary states,
-federated states and dependencies**. A federal state appears on the map only
-through its federated states.
+The geoscheme levels have names (§3) but no geometry: an aggregate's land is
+the union of its polities', computed and never stored.
 
 ---
 
-## 4. Culture
+## 3. Names
 
-A [`Culture`](app/Models/Culture.php) is the human side of a territory — what is
-spoken, written and believed there, plus how much land and how many people. It
-`morphTo` a `state`, and a state `morphOne`s it back.
+Names are rows rather than columns, because they are grammatical objects
+rather than strings, and because anything may be named in more than one
+language. One table, [`names`](app/Models/Name.php), serves every nameable
+entity through the morph `named`: polities, the five geoscheme levels and
+taxonomy nodes. The [`HasNames`](app/Support/HasNames.php) trait reads them.
 
-| Field | Meaning |
+A name has a [`NameKind`](app/Enums/NameKind.php):
+
+| Kind | Meaning |
 | --- | --- |
-| `slug` | unique; **always equal to the slug of its territory**, and the URL key for `/explore/country/{slug}` |
-| `area` | the territory's area in square kilometres; unsigned integer, nullable |
-| `population` | unsigned integer, nullable |
-| `languoid_id` | §5 — nullable, `set null` |
-| `script_id` | §6 — nullable, `set null` |
-| `sect_id` | §7 — nullable, `set null` |
-| `epidoxy_id` | §7 — nullable, `set null` |
+| `short` | The everyday name: *America*. Every entity has one. |
+| `official` | The long form: *the United States of America*. Any polity may have one. |
+| `demonym_noun` | A person from there: *an American*. |
+| `demonym_adjective` | *American*, as in *American English*. |
+| `demonym_prefix` | The combining form, as in compounds: *Belgo-* in *Belgo-Kalmarian*. |
 
-That the culture's slug equals its territory's is an **invariant**, not a
-coincidence of how the importer happens to build the two. It is what lets a URL
-name a culture and a route resolve a territory.
+Every name carries a [`GrammaticalNumber`](app/Enums/GrammaticalNumber.php) of
+`none`, `singular` or `plural`, which drives article and verb agreement in
+prose ("Kyutsu is…", "the Kalmarian Isles are…"). It may also carry a
+`romanization` and an `ipa` transcription.
 
-Culture is the deliberate extension point: languoid, script, sect and epidoxy
-are four relations on one model precisely so that a fifth can be added without
-touching anything structural. Epidoxy, the most recent of them, was added
-exactly that way.
+`languoid_id` says which language a name is given in. Null is the **default
+English name**, which is what the site shows; a name in an in-universe language
+points at a language node (§4), and nothing else. There is exactly one name per
+entity, kind and language. `nameOf()`, `nameText()` and `demonym()` read the
+loaded `names` relation and never query.
 
-Culture is also what the map is keyed by. Every entry in the `cultures` array
-that `MapController::getMap()` sends to the browser is a culture id, and every
-SVG path on the globe is one culture.
+**Every polity can have a demonym and an official name.** A member's demonym is
+stored only where it differs from its union's: the source sheet repeats the
+union's for most members.
 
-### 4.1 Who bears a culture
-
-All four state-like territories do — unitary states, federated states,
-dependencies **and** federal states — but they do not all mean the same thing by
-it.
-
-For the three leaf territories the culture is the culture *of that place*: what
-is spoken, written and believed inside those borders. For a federal state the
-culture is a **lingua franca**: the language that serves the federation across
-its constituents, which may be none of the constituents' own. This was a
-relatively recent addition to the model, and it is the reason a federal state
-has a culture at all despite never being drawn.
-
-Because a federation's lingua franca is not the culture of any particular patch
-of ground, it is deliberately **not** on the map: `getMap()` reads only cultures
-whose `state_type` is `unitary_state`, `federated_state` or `dependency`. A
-federal state's culture is a fact about the federation — a languoid, a script, a
-sect and an epidoxy, carried alongside the federation's aggregate area and
-population — and `import:countries`, `import:languoids`, `import:scripts` and
-`import:religions` all populate it on the same footing as any other. It simply
-has no colour on the globe, and as of today no route that reads it either (§9).
+Because no entity has a name column, name-based lookup runs the other way
+round: the importers resolve a spreadsheet string by searching `names`, through
+[`PolityDirectory`](app/Support/Import/PolityDirectory.php), which falls back to
+the column's collation so that `germany` and `He'Sapa` still find their polity.
 
 ---
 
-## 5. Languoids
+## 4. Taxonomies
 
-[`Languoid`](app/Models/Languoid.php) is adapted from
-[Glottolog](https://glottolog.org/)'s term of art: one model for a node at any
-level of the language tree, rather than separate models for languages, dialects
-and families.
+Languages, scripts, religions and epidoxies are four **dimensions** of one
+shape: a graph of [`Node`](app/Models/Node.php)s in one table, joined by
+`node_edges` (parent → child). Each dimension has a subclass that scopes
+queries to it — [`Languoid`](app/Models/Languoid.php),
+[`Script`](app/Models/Script.php), [`Faith`](app/Models/Faith.php) and
+[`Epidoxy`](app/Models/Epidoxy.php) — and a row read through `Node` is hydrated
+into its dimension's subclass. Edges never cross dimensions.
 
-Every languoid has a `name` — the name of the thing **in the Altera universe** —
-a `slug`, and a [`LanguoidType`](app/Enums/LanguoidType.php):
+A node has a `slug`, unique within its dimension, names (§3), and two
+classifications:
 
-`family` · `branch` · `genus` · `creole` · `lect` · `dialect`
+- **`level`**, a [`NodeLevel`](app/Enums/NodeLevel.php), is stored and
+  editorial: what the source says the node is. Each dimension allows its own
+  levels — languages `group` and `language`, scripts `script`, religions
+  `religion` and `sect`, epidoxies `epidoxy`.
+- **`kind`**, a [`NodeKind`](app/Enums/NodeKind.php), is **derived** from the
+  level and the edges, and cached on the row. Only languages distinguish kinds
+  beyond their level:
 
-### 5.1 The tree
+  | Kind | Level | Edges |
+  | --- | --- | --- |
+  | `family` | group | no parent |
+  | `genus` | group | its parent is a family |
+  | `branch` | group | any other group |
+  | `lect` | language | one parent, a group — or none, an isolate |
+  | `dialect` | language | one parent, a language |
+  | `creole` | language | several parents |
 
-Ancestry is a **many-to-many** self-relation through `languoids_languoids`
-(`parent_languoid_id` → `child_languoid_id`), exposed as `parents()` and
-`children()`. It is many-to-many rather than a parent column because **creoles
-have several parents** — that is the whole reason for the pivot table.
+### 4.1 The graph and its closure
 
-A languoid with no parents is a **family**, and families are the top-level
-groups of the `languages` map aspect.
+`node_edges` is the source of truth. Everything that follows from it is
+derived by [`NodeGraph::rebuild()`](app/Support/Graph/NodeGraph.php): the
+closure table `node_ancestors` (every ancestor of every node, itself included
+at depth 0) and the cached `kind`. The rebuild refuses cycles and
+cross-dimension edges, and runs in one transaction; the importers call it
+after changing a dimension's graph.
 
-`family_languoid_id` and `genus_languoid_id` on the `languoids` table are a
-**derived cache, not the source of truth**.
-`populateFamilyAndGenusRelationships()` in
-[`ImportLanguoids`](app/Console/Commands/ImportLanguoids.php:485) walks
-`parents()` upward: the root ancestor becomes the family, the node one level
-below it the genus. Where the walk is ambiguous — a creole, or any multiple
-parentage — both are set to null, and the consumer falls back to the recursive
-CTE in
-[`MapController::getCountry()`](app/Http/Controllers/MapController.php:145).
-Anything that must be correct for creoles has to use `parents()`.
+The closure answers the tree questions in one query each: a languoid's
+`families()` and `genera()`, a node's `subGroups()` (its ancestors directly
+below a root, which the map colours by), and `Languoid::outsideCreoles()`.
 
-### 5.2 Sources and representation
+**Creoles are why the graph is a graph.** A creole has several parents, so it
+descends from several families and the closure connects it to each of them.
+Anything that must be right for creoles reads the closure or `parents()`,
+never a single parent.
 
-[`LanguoidSource`](app/Models/LanguoidSource.php) is the bridge back to our
-world. It names the real language the Alteran one stands for and records
-`glottologCode`, `isoCode` (ISO 639-3), `linguasphereCode`, `wikidataId`, free
-`notes`, and a [`LanguoidStatus`](app/Enums/LanguoidStatus.php):
+### 4.2 Styles and sources
 
-`unknown` · `safe` · `vulnerable` · `endangered` · `resurging` · `revivable` · `extinct`
+[`NodeStyle`](app/Models/NodeStyle.php) carries a node's editorial `color` (six
+hex digits) and, for language families, a prose `narrative` of where the
+family is spoken, with links written `[name](country:slug)` or
+`[name](continent:slug)`. A node without a
+colour is coloured from a hash of its name.
 
-The status is the pedagogical payload — the reason a reader looking at an
-invented map learns which real language is dying.
+[`Source`](app/Models/Source.php) is the bridge back to our world, available to
+every dimension: the `name` of the real-world referent, free `notes` and a
+`wikidataId`. Two dimensions extend it:
 
-[`LanguoidRepresentation`](app/Models/LanguoidRepresentation.php) carries the
-editorial `color` (3-byte integer) and a prose `narrative`. In practice it is
-set on families, which is where the map reads it.
+- [`LanguoidSource`](app/Models/LanguoidSource.php) — `glottologCode`,
+  `isoCode` (ISO 639-3), `linguasphereCode`, and a
+  [`LanguoidStatus`](app/Enums/LanguoidStatus.php):
+  `unknown` · `safe` · `vulnerable` · `endangered` · `resurging` · `revivable` · `extinct`.
+  The status is the pedagogical payload — the reason a reader looking at an
+  invented map learns which real language is dying.
+- [`ScriptSource`](app/Models/ScriptSource.php) — `isoCode` (ISO 15924) and
+  `omniglotCode`.
 
----
+### 4.3 Languages
 
-## 6. Scripts
+`Languoid` is adapted from [Glottolog](https://glottolog.org/)'s term of art:
+one model for a node at any level of the language tree. Groups are families,
+genera and branches; languages are lects, dialects and creoles.
 
-A [`Script`](app/Models/Script.php) is a writing system, with an in-universe
-`name`, a `slug` and a 3-letter `code`. Its typology is seven enums:
+`import:languoids` names dialects after the polity that speaks them, from its
+demonym adjective ("Achalense Spanish"); an archidistrict is replaced by its
+union, so the dialect is named after the federation rather than after the
+capital district. A row in the language sheet without a Glottolog code names no
+language, and assigns none: five mandates — Dja, Jagana, Kalahari, Andamana and
+Xingu — deliberately have no language, being largely untouched lands where
+indigenous lects of several families are spoken and none is primary.
+
+### 4.4 Scripts
+
+Scripts are flat: every script is a root, and the `scripts` dimension has
+groups but no subgroups. [`ScriptTypology`](app/Models/ScriptTypology.php)
+holds the in-universe `code` and seven enums:
 
 | Attribute | Enum | Values |
 | --- | --- | --- |
@@ -364,46 +298,99 @@ A [`Script`](app/Models/Script.php) is a writing system, with an in-universe
 | `horizontalOrientation` | [`ScriptHorizontalOrientation`](app/Enums/ScriptHorizontalOrientation.php) | `left_to_right`, `right_to_left`, `none` |
 | `verticalOrientation` | [`ScriptVerticalOrientation`](app/Enums/ScriptVerticalOrientation.php) | `downwards`, `upwards`, `none` |
 
-[`ScriptSource`](app/Models/ScriptSource.php) is the real-world bridge,
-mirroring `LanguoidSource`: `name`, `notes`, `isoCode` (ISO 15924),
-`omniglotCode`, `wikidataId`.
+### 4.5 Religions and epidoxies
 
-Scripts are flat — the `scripts` aspect has groups but no subgroups.
+A polity can practise two faiths at once, so faith is two dimensions.
+
+- **Religions** are two-tiered: a `religion` with its `sect`s below it. **A
+  polity is assigned a sect, never a religion**; the religion is reached
+  through the sect's parent. On the map, religions are the groups and sects the
+  subgroups.
+- **Epidoxies** are a separate, flat dimension: a faith, religion or sect that
+  **co-exists with the main religion** rather than replacing it. The model is
+  for syncretism; the easiest real-world analogy is the East, where Buddhism
+  settled onto and grafted itself into indigenous belief systems, leaving both
+  live at once. An epidoxy shares no names with the religions and has no edges
+  into their graph: a religion and an epidoxy of the same name are two
+  unrelated nodes.
 
 ---
 
-## 7. Religion
+## 5. Assignments
 
-Religion is the one cultural axis a culture holds **twice over**, because a
-population can practise two faiths at once.
+An [`Assignment`](app/Models/Assignment.php) gives a polity a node of one
+taxonomy dimension, in an [`AssignmentRole`](app/Enums/AssignmentRole.php):
 
-- [`Religion`](app/Models/Religion.php) — `name`, `slug`. The top-level faith.
-- [`Sect`](app/Models/Sect.php) — `name`, `slug`, `belongsTo` a religion. A
-  variant or denomination. **A culture points at a sect, never at a religion
-  directly**; the religion is reached through the sect. In the `religions`
-  aspect, religions are the groups and sects the subgroups.
-- [`Epidoxy`](app/Models/Epidoxy.php) — `name`, `slug`; a separate faith,
-  religion or sect that **co-exists with the main religion** rather than
-  replacing it. The model is for syncretism; the easiest real-world analogy is
-  the East, where Buddhism settled onto and grafted itself into indigenous
-  belief systems, leaving both live at once. A culture's `sect_id` names what it
-  mainly professes; its `epidoxy_id` names what it also practises alongside.
+- `primary` — the polity's own value: the language spoken there, the script
+  written, the sect followed, the epidoxy practised alongside;
+- `lingua_franca` — a union's language between its members (§1.2). A union is
+  not drawn, so its language never colours the map; its members' own languages
+  do.
 
-The two are deliberately **not** the same shape. The main religion is modelled
-in two tiers (religion → sect) so the map can group sects under their faith; the
-epidoxy is a single flat name, independent of the religion/sect tree, imported
-from its own spreadsheet column and rendered as a plain line in the tooltip. A
-religion and an epidoxy with the same name are two unrelated rows in two
-unrelated tables.
+A `rank` orders several values of one role; today every assignment has rank 1,
+and the unique index on (polity, dimension, role, rank) keeps one primary
+language per place.
 
-Unlike the other cultural axes, none of the three carries a **source model** —
-nothing maps an Alteran faith back to a real-world one the way `LanguoidSource`
-and `ScriptSource` do.
+Two rules keep assignments meaningful:
 
-`religions` is implemented end to end in `MapController`, `aspects.js`,
-`Tooltip.jsx` and the route whitelists, but is marked `available: false` in
-[`aspects.js`](resources/js/lib/map/aspects.js) and so is absent from the
-switcher.
+- **The node belongs to the dimension.** A composite foreign key
+  `(node_id, dimension) → nodes(id, dimension)` lets the database refuse a
+  script assigned as a language.
+- **The node is of a level a polity can hold**
+  (`Dimension::assignableLevels()`): a language, not a language group; a sect,
+  not a religion. The model checks this, since it depends on the node's level.
+
+`$polity->assignment(Dimension::Scripts)` reads a polity's value from its
+loaded assignments.
+
+---
+
+## 6. Flags and geometry
+
+[`Flag`](app/Models/Flag.php) records a [`FlagShape`](app/Enums/FlagShape.php) —
+28 of them, from `square` through `swallowtail` to `wankel_shield` — and an
+`attribution`. The artwork is not in the database: `import:flags` cleans each
+SVG and writes it to `storage/app/public/flags/<slug>.svg`.
+
+[`Geometry`](app/Models/Geometry.php) is a `MultiPolygon` in SRID 4326, one per
+polity and [`Resolution`](app/Enums/Resolution.php) (`low`, `medium`, `high`).
+Only atomic polities have geometry (§1.1). `import:geometries` refuses a feature
+naming a union, combines several features naming one polity into one
+geometry, and doubles as the build step for the client map: it rewinds every
+ring to d3-geo's winding convention and writes
+`storage/app/public/geojson/polities.d3.<resolution>.geojson`, one feature per
+atomic polity with its `id`, `name`, `parentName` and `slug`.
+
+---
+
+## 7. Dimensions and the map
+
+A [`Dimension`](app/Enums/Dimension.php) is a way of classifying polities, and
+so a way of colouring the globe:
+
+| Dimension | Source | Groups | Subgroups |
+| --- | --- | --- | --- |
+| `federations` (the default view) | polity structure | unions | — |
+| `regions` | the geoscheme | regions | areas |
+| `languages` | taxonomy | language families (roots) | their children |
+| `scripts` | taxonomy | scripts | — |
+| `religions` | taxonomy | religions | sects |
+| `epidoxies` | taxonomy | epidoxies | — |
+
+`isTaxonomy()` tells the two sources apart: only a taxonomy dimension has
+nodes and assignments. The value doubles as the URL segment of
+`/explore/globe/with/{dimension}`, and the routes take their whitelist from
+`Dimension::urlSegments()`.
+
+[`DimensionMap`](app/Map/DimensionMap.php) reshapes every dimension into the
+same vocabulary — groups with subgroups, and the drawn polities with the
+groups and subgroups they belong to — so nothing downstream learns what a group
+is. A taxonomy polity belongs to the subgroups its node descends from; a polity
+whose node is itself a root, as an isolate's language or any script is,
+belongs to that group directly.
+
+[`PolityDetail`](app/Map/PolityDetail.php) gives the almanach one payload for
+every kind of polity.
 
 ---
 
@@ -411,64 +398,63 @@ switcher.
 
 **camelCase attributes, snake_case columns.** Models extend
 [`App\Models\Model`](app/Models/Model.php), which uses Eloquence's
-`CamelCasing`: `stateType`, `federalStateId`, `grammaticalNumber` in PHP and in
-JSON; `state_type`, `federal_state_id`, `grammatical_number` in MySQL. Raw
-`DB::table()` queries bypass this entirely, which is why `getMap()` spells its
-output keys by hand. Five models — `Religion`, `Sect`, `Epidoxy`,
-`TerritoryFlag`, `TerritoryGeometry` — extend Laravel's base `Model` instead,
-and are snake_case throughout.
+`CamelCasing`: `parentId`, `areaKm2`, `grammaticalNumber` in PHP and in JSON;
+`parent_id`, `area_km2`, `grammatical_number` in MySQL. Raw `DB::table()`
+queries bypass this entirely, which is why `DimensionMap` spells its output
+keys by hand.
 
 **Slugs are the public identifier.** Every substantive table has a unique
-`slug`; ids never appear in URLs. `/explore/country/{countrySlug}` resolves
-against `cultures.slug`, not against a state or a country.
+`slug` (nodes: unique per dimension); ids never appear in URLs.
+`/explore/country/{slug}` serves every kind of polity — the path predates the
+polity model and stays as it is.
 
-**Codes are in-universe and validated.** Country codes are 3 letters, federated
-state and dependency codes 2. `import:countries` warns when a code uses a letter
-that does not appear in the territory's name.
+**Codes are in-universe and validated.** `import:polities` warns when a code
+uses a letter that does not appear in the polity's name.
 
-**Colours are 3-byte integers.** `territory_representations.color` and
-`languoid_representations.color` are stored numeric and rendered with
-`dechex()`, zero-padded to six digits.
+**Colours are six hex digits**, stored as `char(6)` on `regions` and
+`node_styles`.
 
-**Deletion is restrictive.** Geoscheme links are `onDelete('restrict')`;
-subordinate rows (federated states, sources, representations) cascade; cultural
-references from `cultures` are `set null`.
+**Enums are strings.** `kind`, `level`, `role`, `dimension` and `status` are
+`varchar` columns cast to backed enums, so adding a value is a code change, not
+a migration.
+
+**Generated keys stand in for NULL.** MySQL and MariaDB treat NULLs as
+distinct in a unique index, so `polities.parent_key` and `names.languoid_key`
+coalesce their nullable column to 0, and the unique indexes use them.
+
+**Deletion.** Geoscheme links and polity parents are `restrict`; flags,
+geometries and assignments cascade from their polity, and edges, closure rows,
+styles and sources from their node. `names` is a morph and has no foreign key
+to what it names: whoever deletes an entity deletes its names
+([`ResetsTables`](app/Console/Concerns/ResetsTables.php) does it for the
+importers).
 
 **Lazy loading is off.** `Model::preventLazyLoading(true)` is global, so every
-relation a request touches must be eager-loaded — hence the `$with` arrays on
-`Area`, `Continent`, `Country`, `Dependency`, `Landmass`, `Languoid`, `Quarter`
-and `Script`, and the `morphWith()` map in `getCountry()`.
+relation a request touches must be eager-loaded, and the readers on
+`HasNames` and `Polity` work on loaded relations only.
 
 ---
 
 ## 9. What the model cannot yet express
 
-Three gaps in the model itself, recorded so they stay deliberate rather than
-being rediscovered as bugs. Each is a thing the domain plainly has and the
-schema has no room for.
+Recorded so they stay deliberate rather than being rediscovered as bugs.
 
-1. **A federated state's people cannot be named.** `HasDemonym` is declared on
-   `FederalState`, `UnitaryState` and `Dependency` only, so there is no demonym
-   for a codependency, an interdependency or an archidistrict — the territories
-   whose language the `languages` aspect exists to show. `import:languoids`
-   feels this: when it derives a dialect name from the territory that speaks it,
-   it can reach for `$territory->demonym->adjective` for a unitary state but
-   must fall back to the bare name for a federated state.
+1. **No faith has a source yet.** The schema gives religions, sects and
+   epidoxies a `Source` like any node, but no spreadsheet supplies one, so
+   nothing connects an Alteran faith to the one it stands for.
+2. **No in-universe names yet.** `names.languoid_id`, `romanization` and `ipa`
+   exist, but every imported name is a default English name without them.
+3. **No organisations.** The Society of Nations, which administers the
+   mandates, and alliances between polities have no table. A mandate's
+   administration is implied by its kind, not recorded.
+4. **One name per kind and language.** There is no room for alternative or
+   historical names.
+5. **Religions and epidoxies are not on the switcher.** Both work end to end
+   and are reachable by URL, but
+   [`dimensions.js`](resources/js/lib/map/dimensions.js) marks `religions`
+   `available: false` and does not list `epidoxies`, and the tooltip has no
+   block for epidoxies.
 
-2. **A unitary state's official name has nowhere to come from.**
-   `HasOfficialName` is declared on `UnitaryState`, but
-   `ImportCountries::readOfficialNames()` filters on
-   `territory_type = 'federal_state'`, so the relation is always empty. Whether
-   a unitary state should have a long form at all is a modelling question, not
-   an import bug.
-
-3. **A faith has no real-world source.** `Languoid` and `Script` each have a
-   `*Source` carrying codes, a Wikidata id and — for languages — an
-   endangerment status, which is what lets the atlas teach. `Religion`, `Sect`
-   and `Epidoxy` have none, so nothing connects an Alteran faith to the one it
-   stands for. This is the largest asymmetry between the three cultural axes.
-
-Code-level traps — a relation declared on the wrong side, a `match` missing an
-arm, an importer filter wider than the rule it enforces — live under **Things
-that will bite you** in [`CLAUDE.md`](CLAUDE.md) instead, since they are things
-to avoid while editing rather than facts about Altera.
+Code-level traps live under **Things that will bite you** in
+[`CLAUDE.md`](CLAUDE.md) instead, since they are things to avoid while editing
+rather than facts about Altera.
