@@ -4,23 +4,15 @@ import './ExploreMap.css';
 import Globe from "@/Components/Globe";
 import {buildGroupStyles} from '@/lib/map/styles/groupStyles';
 import {buildMultiGroupStyles} from '@/lib/map/styles/multiGroupStyles';
+import {ASPECTS} from '@/lib/map/aspects';
 
 export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }, country }) {
-    const state = useMemo(() => {
-        switch (country?.stateType) {
-            case 'federated_state':
-                return country.federatedState;
-            case 'unitary_state':
-                return country.unitaryState;
-            case 'dependency':
-                return country.dependency;
-        }
-    }, [country]);
-
-    document.title = (state ? state.name.name + ' - ' : '') + `Explore Altera by ${aspect.charAt(0).toUpperCase() + aspect.slice(1)}`;
+    // The switcher's label, which is editorial; the value is an identifier.
+    const title = (country ? country.name.name + ' - ' : '') + `Explore Altera by ${ASPECTS.find(entry => entry.value === aspect)?.label ?? 'Countries'}`;
+    document.title = title;
     useEffect(() => {
-        document.title = (state ? state.name.name + ' - ' : '') + `Explore Altera by ${aspect.charAt(0).toUpperCase() + aspect.slice(1)}`;
-    }, [aspect, state]);
+        document.title = title;
+    }, [title]);
 
     // Build a lookup from subgroup id -> parent group (family)
     const subGroupToFamily = useMemo(() => {

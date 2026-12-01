@@ -125,27 +125,50 @@ export default function Globe({ aspect, cultures, groups, country }) {
         animateContainerHeight(country ? PANEL_OPEN_HEIGHT : PANEL_CLOSED_HEIGHT, PANEL_CLOSED_HEIGHT);
     }
 
+    /**
+     * The feature to frame for `slug`: its own, or for a union, which is not
+     * drawn, its members' together. Undefined when there is nothing to frame.
+     */
+    function focusTarget(slug) {
+        const feature = territoriesBySlug.get(slug);
+        if (feature || country?.slug !== slug || !country.memberSlugs) {
+            return feature;
+        }
+
+        const geometries = country.memberSlugs
+            .map(memberSlug => territoriesBySlug.get(memberSlug)?.geometry)
+            .filter(Boolean);
+
+        return geometries.length > 0
+            ? {type: 'Feature', geometry: {type: 'GeometryCollection', geometries}}
+            : undefined;
+    }
+
     function focusCountry(feature) {
         const heightInVh = country ? PANEL_OPEN_HEIGHT : PANEL_CLOSED_HEIGHT;
 
-        // Fit against the height the container will END at, not the one it has
-        // now, or the country lands at the wrong zoom once the panel has
-        // finished opening.
-        const {width, height} = getViewport();
-        const targetHeight = height / heightInVh * PANEL_OPEN_HEIGHT;
+        if (feature) {
+            // Fit against the height the container will END at, not the one it
+            // has now, or the country lands at the wrong zoom once the panel has
+            // finished opening.
+            const {width, height} = getViewport();
+            const targetHeight = height / heightInVh * PANEL_OPEN_HEIGHT;
 
-        const {rotation, scale} = fitRotationAndScale(feature, {
-            width,
-            height: targetHeight,
-            baseScale: getBaseScale(),
-            maxScale: MAX_SCALE
-        });
+            const {rotation, scale} = fitRotationAndScale(feature, {
+                width,
+                height: targetHeight,
+                baseScale: getBaseScale(),
+                maxScale: MAX_SCALE
+            });
 
-        camera.tweenTo({rotation, scale, duration: ANIMATION_DURATION});
+            camera.tweenTo({rotation, scale, duration: ANIMATION_DURATION});
+        }
+
         animateContainerHeight(heightInVh, PANEL_OPEN_HEIGHT);
     }
 
     function focusCountryImmediately(feature) {
+        if (!feature) return;
         const {width, height} = getViewport();
 
         camera.setView(fitRotationAndScale(feature, {
@@ -234,7 +257,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
             hasDataRef.current = true;
 
             if (currentCountrySlug) {
-                focusCountryImmediately(territoriesBySlug.get(currentCountrySlug));
+                focusCountryImmediately(focusTarget(currentCountrySlug));
             }
 
             previousCountrySlugRef.current = currentCountrySlug || null;
@@ -246,7 +269,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
         if (currentCountrySlug) {
             if (currentCountrySlug !== previousCountrySlugRef.current) {
-                focusCountry(territoriesBySlug.get(currentCountrySlug));
+                focusCountry(focusTarget(currentCountrySlug));
                 previousCountrySlugRef.current = currentCountrySlug;
             }
         } else if (previousCountrySlugRef.current !== null) {
