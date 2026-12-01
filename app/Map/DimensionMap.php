@@ -9,7 +9,6 @@ use App\Support\JoinsNames;
 use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -254,37 +253,67 @@ class DimensionMap
      */
     private function taxonomy(Dimension $dimension, Closure $decorate = null): array
     {
-        $nodes = DB::table('nodes')
+        // Plain arrays from here on: grouping a few thousand rows with
+        // collections costs more than the queries.
+        $nodes = [];
+        foreach (DB::table('nodes')
             ->leftJoin('node_styles', 'node_styles.node_id', '=', 'nodes.id')
             ->where('nodes.dimension', $dimension->value)
             ->tap(fn (Builder $query) => $this->joinName($query, 'node_names', 'node', 'nodes.id'))
             ->orderBy('nodes.id')
             ->select('nodes.id', 'nodes.slug', 'node_names.text as name', 'node_styles.color')
-            ->get()
-            ->keyBy('id');
+            ->get() as $node) {
+            $nodes[$node->id] = $node;
+        }
 
-        $childIds = DB::table('node_edges')
+        $childIds = [];
+        $hasParent = [];
+        foreach (DB::table('node_edges')
             ->join('nodes', 'nodes.id', '=', 'node_edges.child_id')
             ->where('nodes.dimension', $dimension->value)
             ->orderBy('node_edges.child_id')
-            ->get(['node_edges.parent_id', 'node_edges.child_id'])
-            ->groupBy('parent_id')
-            ->map(fn (Collection $edges) => $edges->pluck('child_id'));
-        $hasParent = $childIds->flatten()->flip();
+            ->get(['node_edges.parent_id', 'node_edges.child_id']) as $edge) {
+            $childIds[$edge->parent_id][] = $edge->child_id;
+            $hasParent[$edge->child_id] = true;
+        }
 
-        $roots = $nodes->reject(fn (object $node) => $hasParent->has($node->id));
-        $groups = $roots->map(fn (object $root) => [
+        $roots = array_diff_key($nodes, $hasParent);
+        $groups = collect($roots)->map(fn (object $root) => [
             'id' => $root->id,
             'slug' => $root->slug,
             'name' => $root->name,
             'color' => $this->color($root->color, $root->name),
-            'subGroups' => $childIds->get($root->id, collect())->map(fn (int $childId) => [
+            'subGroups' => array_map(fn (int $childId) => [
                 'id' => $childId,
                 'slug' => $nodes[$childId]->slug,
                 'name' => $nodes[$childId]->name,
-            ])->values()->all(),
+            ], $childIds[$root->id] ?? []),
         ]);
-        $subGroupIds = $roots->keys()->flatMap(fn (int $rootId) => $childIds->get($rootId, []))->flip();
+
+        $subGroupIds = [];
+        foreach (array_keys($roots) as $rootId) {
+            foreach ($childIds[$rootId] ?? [] as $childId) {
+                $subGroupIds[$childId] = true;
+            }
+        }
+
+        // One query for every polity's subgroups: the ancestors, itself
+        // included, of each assigned node that sit directly below a root. A
+        // flat dimension, such as scripts, has none to look for.
+        $subGroupsByNode = [];
+        if ($subGroupIds !== []) {
+            foreach (DB::table('node_ancestors')
+                ->whereIn('node_ancestors.ancestor_id', array_keys($subGroupIds))
+                ->whereIn('node_ancestors.descendant_id', fn ($query) => $query
+                    ->select('node_id')
+                    ->from('assignments')
+                    ->where('dimension', $dimension->value)
+                    ->where('role', AssignmentRole::Primary->value))
+                ->orderBy('node_ancestors.ancestor_id')
+                ->get(['node_ancestors.descendant_id', 'node_ancestors.ancestor_id']) as $row) {
+                $subGroupsByNode[$row->descendant_id][] = $row->ancestor_id;
+            }
+        }
 
         $polities = $this->atomicPolities()
             ->leftJoin('assignments', fn (JoinClause $join) => $join
@@ -294,36 +323,25 @@ class DimensionMap
                 ->where('assignments.rank', '=', 1))
             ->orderBy('polities.id')
             ->select('polities.id', 'polities.slug', 'assignments.node_id')
-            ->get();
+            ->get()
+            ->map(function (object $polity) use ($roots, $subGroupsByNode) {
+                $entry = ['id' => $polity->id, 'slug' => $polity->slug, 'nodeId' => $polity->node_id];
+                if ($polity->node_id !== null && isset($roots[$polity->node_id])) {
+                    $entry['groups'] = [$polity->node_id];
+                }
+                $entry['subGroups'] = $subGroupsByNode[$polity->node_id] ?? [];
 
-        // One query for every polity's subgroups: the ancestors, itself
-        // included, of each assigned node that sit directly below a root.
-        $subGroupsByNode = DB::table('node_ancestors')
-            ->whereIn('node_ancestors.descendant_id', fn ($query) => $query
-                ->select('node_id')
-                ->from('assignments')
-                ->where('dimension', $dimension->value)
-                ->where('role', AssignmentRole::Primary->value))
-            ->orderBy('node_ancestors.ancestor_id')
-            ->get(['node_ancestors.descendant_id', 'node_ancestors.ancestor_id'])
-            ->filter(fn (object $row) => $subGroupIds->has($row->ancestor_id))
-            ->groupBy('descendant_id')
-            ->map(fn (Collection $rows) => $rows->pluck('ancestor_id')->values()->all());
-
-        $polities = $polities->map(function (object $polity) use ($roots, $subGroupsByNode) {
-            $entry = ['id' => $polity->id, 'slug' => $polity->slug, 'nodeId' => $polity->node_id];
-            if ($polity->node_id !== null && $roots->has($polity->node_id)) {
-                $entry['groups'] = [$polity->node_id];
-            }
-            $entry['subGroups'] = $polity->node_id === null ? [] : $subGroupsByNode->get($polity->node_id, []);
-
-            return $entry;
-        });
+                return $entry;
+            });
 
         if ($decorate) {
             [$groups, $polities] = $decorate($groups, $polities);
         }
 
-        return [$groups, $polities->map(fn (array $polity) => Arr::except($polity, 'nodeId'))];
+        return [$groups, $polities->map(function (array $polity) {
+            unset($polity['nodeId']);
+
+            return $polity;
+        })];
     }
 }
