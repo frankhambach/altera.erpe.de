@@ -45,6 +45,7 @@ class ExploreMapTest extends TestCase
         $south = $world->group('South');
         $southern = $world->language('Southern', [$south]);
         $kreol = $world->language('Kreol', [$osan, $southern]);
+        $mixta = $world->language('Mixta', [$northish, $southern]);
         $manit = $world->language('Manit');
         $latinic = $world->script('Latinic', [
             'code' => 'ltn', 'type' => ScriptType::Alphabet, 'case' => ScriptCase::Bicameral, 'fitting' => ScriptFitting::Continual,
@@ -68,6 +69,7 @@ class ExploreMapTest extends TestCase
 
         $world->region('Pelag')->area('Reef')
             ->independency('Kreolia', code: 'KRE')->speaks($kreol)->writes($latinic)
+            ->independency('Mixtia', code: 'MIX')->speaks($mixta)
             ->mandate('Wilds', code: 'WIL')
             ->independency('Manitia', code: 'MAN')->speaks($manit)
             ->dependency('Skerry', of: $unia, code: 'SK')->speaks($southern);
@@ -110,6 +112,15 @@ class ExploreMapTest extends TestCase
         $this->assertSame(['North', 'South'], array_map(fn (array $parent) => $parent['family']['name'], $languoid['parents']));
         $this->assertSame('Northish', $languoid['parents'][0]['genus']['name']);
         $this->assertArrayNotHasKey('genus', $languoid['parents'][1], 'A lect directly under its family has no genus.');
+    }
+
+    public function test_a_creole_parent_that_is_a_group_still_has_its_family(): void
+    {
+        $parents = collect($this->polity('mixtia')['languoid']['parents'])->keyBy('name');
+
+        $this->assertSame('genus', $parents['Northish']['type']);
+        $this->assertSame('North', $parents['Northish']['family']['name']);
+        $this->assertArrayNotHasKey('genus', $parents['Northish'], 'A genus is not its own genus.');
     }
 
     public function test_a_federation_page_names_its_lingua_franca_and_members(): void
@@ -195,7 +206,7 @@ class ExploreMapTest extends TestCase
 
         // Every drawn polity, and no union: a union is not drawn.
         $this->assertEqualsCanonicalizing(
-            ['osa', 'capital-district', 'freeland', 'kreolia', 'wilds', 'manitia', 'skerry'],
+            ['osa', 'capital-district', 'freeland', 'kreolia', 'mixtia', 'wilds', 'manitia', 'skerry'],
             $this->slugs(array_column($map['polities'], 'id')),
         );
         foreach ($map['polities'] as $polity) {

@@ -187,9 +187,11 @@ class PolityDetail
     }
 
     /**
-     * A language with its source. A dialect names the language it belongs to;
-     * a lect or dialect names its family and genus where it has exactly one,
-     * which it lacks below a creole or directly below a family.
+     * A languoid with its source. A dialect names the language it belongs to.
+     * Anything but a creole names its family and genus where it has exactly
+     * one besides itself: a lect directly below a family has no genus, and a
+     * creole's parent may be a group, such as a genus, that still has a
+     * family. A creole has one per parent line and lists its parents instead.
      */
     private function serializeLanguoid(Languoid $languoid): array
     {
@@ -210,15 +212,16 @@ class PolityDetail
             ];
         }
 
-        if (in_array($languoid->kind, [NodeKind::Lect, NodeKind::Dialect], true)) {
-            if ($family = $this->only($languoid->families)) {
+        if ($languoid->kind !== NodeKind::Creole) {
+            $isOther = fn (Languoid $ancestor) => $ancestor->id !== $languoid->id;
+            if ($family = $this->only($languoid->families->filter($isOther))) {
                 $result['family'] = [
                     'id' => $family->id,
                     'name' => $family->nameText(),
                     'narrative' => $family->style?->narrative,
                 ];
             }
-            if ($genus = $this->only($languoid->genera)) {
+            if ($genus = $this->only($languoid->genera->filter($isOther))) {
                 $result['genus'] = [
                     'id' => $genus->id,
                     'name' => $genus->nameText(),
