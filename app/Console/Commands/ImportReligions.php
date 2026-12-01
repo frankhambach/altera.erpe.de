@@ -2,119 +2,120 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Dependency;
+use App\Console\Concerns\ResetsTables;
+use App\Enums\AssignmentRole;
+use App\Enums\Dimension;
+use App\Enums\NameKind;
+use App\Enums\NodeLevel;
 use App\Models\Epidoxy;
-use App\Models\FederalState;
-use App\Models\FederatedState;
-use App\Models\Religion;
-use App\Models\Sect;
-use App\Models\TerritoryName;
+use App\Models\Faith;
+use App\Models\Node;
+use App\Models\Polity;
+use App\Support\Graph\NodeGraph;
+use App\Support\Import\NameNormalizer;
+use App\Support\Import\PolityDirectory;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
 
+/**
+ * Imports religions with their sects, and epidoxies, and assigns each polity
+ * its sect and epidoxy. Both come from the world sheet, so one command reads
+ * them, though epidoxies are a dimension of their own.
+ */
 class ImportReligions extends Command
 {
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Command description';
+    use ResetsTables;
 
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
+    protected $description = 'Import religions, sects and epidoxies and each polity\'s, replacing them';
+
     protected $signature = 'import:religions {spreadsheet}';
 
-    /**
-     * Execute the console command.
-     */
-    public function handle()
+    /** @var array<string, Epidoxy> by name */
+    private array $epidoxies = [];
+
+    /** @var array<string, Faith> by name */
+    private array $religions = [];
+
+    /** @var array<string, Faith> by name */
+    private array $sects = [];
+
+    public function handle(): int
     {
-        $this->resetTable(Sect::class);
-        $this->resetTable(Religion::class);
-        $this->resetTable(Epidoxy::class);
+        $this->epidoxies = $this->religions = $this->sects = [];
+        $this->purgeDimension(Dimension::Religions);
+        $this->purgeDimension(Dimension::Epidoxies);
 
-        $reader = new Xlsx();
-        $fileName = $this->argument('spreadsheet');
-        $spreadsheet = $reader->load($fileName);
+        $directory = new PolityDirectory();
+        $sheet = (new Xlsx())->load($this->argument('spreadsheet'))->getSheetByName('Columns of the World');
 
-        $countrySheet = $spreadsheet->getSheetByName('Columns of the World');
-        $maxRowIndex = $countrySheet->getHighestRow();
-        foreach ([FederalState::class, FederatedState::class, Dependency::class] as $iteration) {
-            for ($rowIndex = 4; $rowIndex <= $maxRowIndex; $rowIndex++) {
-                if ($countrySheet->getCell([1, $rowIndex])->getValue() === null || $countrySheet->getCell([2, $rowIndex])->getValue() === null) {
-                    continue;
-                }
+        $maxRowIndex = $sheet->getHighestRow();
+        for ($rowIndex = 4; $rowIndex <= $maxRowIndex; $rowIndex++) {
+            if ($sheet->getCell([1, $rowIndex])->getValue() === null || $sheet->getCell([2, $rowIndex])->getValue() === null) {
+                continue;
+            }
 
-                $cultureName = $this->normalizeCountryName($countrySheet->getCell([2, $rowIndex])->getValue());
-                if ($cultureName != 'N/A') {
-                    $territoryName = TerritoryName::where('name', $cultureName)->whereIn('territory_type', ['unitary_state', 'federal_state', 'federated_state', 'dependency'])->first();
-                    if (! $territoryName) {
-                        $this->warn("Could not find a state or dependency named $cultureName");
-                    }
+            $cultureName = NameNormalizer::country($sheet->getCell([2, $rowIndex])->getValue());
+            if ($cultureName == 'N/A') {
+                continue;
+            }
 
-                    $sectName = $countrySheet->getCell([44, $rowIndex])->getValue();
-                    $religionName = $countrySheet->getCell([45, $rowIndex])->getValue();
+            $polity = $directory->find($cultureName);
+            if (! $polity) {
+                $this->warn("Could not find a state or dependency named $cultureName");
+            }
 
-                    if ($sectName && $sectName != '#N/A' && $religionName && $religionName != '#N/A' && $religionName != 'Pluralism') {
-                        $sect = Sect::where('name', $sectName)->first();
-                        if (! $sect) {
-                            $religion = Religion::where('name', $religionName)->first();
-                            if (! $religion) {
-                                $religion = Religion::create(['slug' => Str::slug($religionName), 'name' => $religionName]);
-                            }
+            $sectName = $sheet->getCell([44, $rowIndex])->getValue();
+            $religionName = $sheet->getCell([45, $rowIndex])->getValue();
+            if ($sectName && $sectName != '#N/A' && $religionName && $religionName != '#N/A' && $religionName != 'Pluralism') {
+                $sect = $this->sects[$sectName] ??= $this->createSect($sectName, $religionName);
+                $this->assign($polity, Dimension::Religions, $sect);
+            }
 
-                            $sect = $religion->sects()->create(['slug' => Str::slug($sectName), 'name' => $sectName]);
-                        }
-
-                        if ($territoryName && $sect) {
-                            $territoryName->territory->culture->sectId = $sect->id;
-                            $territoryName->territory->culture->save();
-                        }
-                    }
-
-                    $epidoxyName = $countrySheet->getCell([46, $rowIndex])->getValue();
-                    if ($epidoxyName && $epidoxyName != 'none') {
-                        $epidoxy = Epidoxy::where('name', $epidoxyName)->first();
-                        if (! $epidoxy) {
-                            $epidoxy = Epidoxy::create(['slug' => Str::slug($epidoxyName), 'name' => $epidoxyName]);
-                        }
-
-                        if ($territoryName && $epidoxy) {
-                            $territoryName->territory->culture->epidoxyId = $epidoxy->id;
-                            $territoryName->territory->culture->save();
-                        }
-                    }
-                }
+            $epidoxyName = $sheet->getCell([46, $rowIndex])->getValue();
+            if ($epidoxyName && $epidoxyName != 'none') {
+                $epidoxy = $this->epidoxies[$epidoxyName] ??= $this->createNode(Epidoxy::class, $epidoxyName, NodeLevel::Epidoxy);
+                $this->assign($polity, Dimension::Epidoxies, $epidoxy);
             }
         }
+
+        (new NodeGraph())->rebuild(Dimension::Religions);
+        (new NodeGraph())->rebuild(Dimension::Epidoxies);
 
         return Command::SUCCESS;
     }
 
-    private function normalizeCountryName(string $value): string
+    private function assign(?Polity $polity, Dimension $dimension, Node $node): void
     {
-        $value = Str::before($value, ' (');
-        if (Str::startsWith($value, ['the ', 'The '])) {
-            $value = Str::substr($value, 4);
+        if ($polity) {
+            $polity->assignments()->updateOrCreate(
+                ['dimension' => $dimension, 'role' => AssignmentRole::Primary, 'rank' => 1],
+                ['nodeId' => $node->id],
+            );
         }
-
-        if (Str::endsWith($value, '+')) {
-            $value = Str::substr($value, 0, Str::length($value) - 1);
-        }
-
-        return $value;
     }
 
-    private function resetTable($model)
+    /**
+     * @template T of Node
+     *
+     * @param  class-string<T>  $class
+     * @return T
+     */
+    private function createNode(string $class, string $name, NodeLevel $level): Node
     {
-        $model::query()->delete();
-        $tableName = with(new $model)->getTable();
-        DB::statement("ALTER TABLE $tableName AUTO_INCREMENT = 1;");
+        $node = $class::create(['slug' => Str::slug($name), 'level' => $level]);
+        $node->names()->create(['kind' => NameKind::Short, 'text' => $name]);
+
+        return $node;
+    }
+
+    /** A sect under its religion, which is created with its first sect. */
+    private function createSect(string $sectName, string $religionName): Faith
+    {
+        $religion = $this->religions[$religionName] ??= $this->createNode(Faith::class, $religionName, NodeLevel::Religion);
+        $sect = $this->createNode(Faith::class, $sectName, NodeLevel::Sect);
+        $sect->parents()->attach($religion);
+
+        return $sect;
     }
 }

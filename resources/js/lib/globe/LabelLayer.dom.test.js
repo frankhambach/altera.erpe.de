@@ -98,7 +98,7 @@ describe('createLabelLayer', () => {
         expect(visible(swapped)).toEqual(['B']);
     });
 
-    it('hides labels for territories too small to carry one', () => {
+    it('hides labels for polities too small to carry one', () => {
         const results = render([feature(1, 'Tiny', [500, 500], 5)]);
 
         expect(visible(results)).toEqual([]);
@@ -110,7 +110,7 @@ describe('createLabelLayer', () => {
         expect(visible(results)).toEqual([]);
     });
 
-    it('sizes the text with the territory, within limits', () => {
+    it('sizes the text with the polity, within limits', () => {
         // Both below the size at which the font size saturates at its maximum.
         const small = render([feature(1, 'Small', [500, 500], 60)]);
         const large = render([feature(1, 'Large', [500, 500], 120)]);

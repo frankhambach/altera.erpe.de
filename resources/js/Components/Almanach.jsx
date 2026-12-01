@@ -4,29 +4,9 @@ import LanguageSourcesSection from "@/Components/LanguageSourcesSection";
 import ScriptSourcesSection from "@/Components/ScriptSourcesSection";
 import {Link} from "@inertiajs/inertia-react";
 
-export default function Almanach({ country, selectCountry, getCountryUrl }) {
+export default function Almanach({ polity, selectPolity, getPolityUrl }) {
 
-    const state = useMemo(() => {
-        switch (country.stateType) {
-            case 'federated_state':
-                return country.federatedState;
-            case 'unitary_state':
-                return country.unitaryState;
-            case 'dependency':
-                return country.dependency;
-        }
-    }, [country]);
-
-    const geoscheme = useMemo(() => {
-        switch (country.stateType) {
-            case 'federated_state':
-                return {area: country.federatedState.federalState.area, region: country.federatedState.federalState.region, continent: country.federatedState.federalState.continent};
-            case 'unitary_state':
-                return {area: country.unitaryState.area, region: country.unitaryState.region, continent: country.unitaryState.continent};
-            case 'dependency':
-                return {area: country.dependency.area, region: country.dependency.region, continent: country.dependency.continent};
-        }
-    }, [country])
+    const geoscheme = polity.geoscheme;
 
     function conjugate(grammaticalNumber, none, singular, plural){
         switch (grammaticalNumber){
@@ -41,9 +21,10 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
         return '';
     }
 
-    function areaText(country, area, region, continent) {
+    function areaText(polity) {
+        const {area, region, continent} = geoscheme;
         return 'located '
-            + (country.name.name === area.name.name ? '' : `in ${conjugate(area.name.grammaticalNumber, "", "the ", "the ")}${area.name.name} `)
+            + (polity.name.name === area.name.name ? '' : `in ${conjugate(area.name.grammaticalNumber, "", "the ", "the ")}${area.name.name} `)
             + `in the region of ${region.name.name} on the continent of ${continent.name.name}.`;
     }
 
@@ -68,26 +49,43 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
         return s ?? d ?? '';
     }
 
-    function countryText(culture){
-        let density = culture?.population && culture?.area ? culture?.population / culture?.area : null;
-        switch (culture.stateType) {
-            case 'federated_state':
-                return `${conjugate(culture?.federatedState?.name.grammaticalNumber, "", "The ", "The ")}${culture?.federatedState?.name.name} ${conjugate(culture?.federatedState?.name.grammaticalNumber, "is", "is", "are")} a ${sizeDensityQualifier(culture?.area, density)} state of ${conjugate(culture.federatedState.federalState.officialName.grammaticalNumber, "", "the ", "the ")}${culture.federatedState.federalState.officialName.name}, ${areaText(culture.federatedState.federalState, culture.federatedState.federalState.area, culture.federatedState.federalState.region, culture.federatedState.federalState.continent)}`;
-            case 'unitary_state':
-                return `${conjugate(culture?.unitaryState?.name.grammaticalNumber, "", "The ", "The ")}${culture?.unitaryState?.name.name} ${conjugate(culture?.unitaryState?.name.grammaticalNumber, "is", "is", "are")} a ${sizeDensityQualifier(culture?.area, density)} ${culture.unitaryState.type == 'mandate' ? 'mandate of the Society of Nations' : 'country'}, ${areaText(culture.unitaryState, culture.unitaryState.area, culture.unitaryState.region, culture.unitaryState.continent)}`;
+    /** "The X is", or "X are": the subject and its copula. */
+    function subject(name) {
+        return `${conjugate(name.grammaticalNumber, "", "The ", "The ")}${name.name} ${conjugate(name.grammaticalNumber, "is", "is", "are")}`;
+    }
+
+    /** "the X", for a name after a preposition. */
+    function object(name) {
+        return `${conjugate(name.grammaticalNumber, "", "the ", "the ")}${name.name}`;
+    }
+
+    function polityText() {
+        const density = polity.population && polity.area ? polity.population / polity.area : null;
+        const qualifier = sizeDensityQualifier(polity.area, density);
+        switch (polity.kind) {
+            case 'codependency':
+            case 'interdependency':
+            case 'archidistrict':
+                return `${subject(polity.name)} a ${qualifier} state of ${object(polity.parent.officialName ?? polity.parent.name)}, ${areaText(polity.parent)}`;
+            case 'independency':
+            case 'mandate':
+                return `${subject(polity.name)} a ${qualifier} ${polity.kind === 'mandate' ? 'mandate of the Society of Nations' : 'country'}, ${areaText(polity)}`;
             case 'dependency':
-                return `${conjugate(culture.dependency.name.grammaticalNumber, "", "The ", "The ")}${culture.dependency.name.name} ${conjugate(culture.dependency.name.grammaticalNumber, "is", "is", "are")} a ${sizeDensityQualifier(culture?.area, density)} dependency of ${conjugate(culture.dependency.state.name.grammaticalNumber, "", "the ", "the ")}${culture.dependency.state.name.name}, ${areaText(culture.dependency.state, culture.dependency.area, culture.dependency.region, culture.dependency.continent)}`;
+                return `${subject(polity.name)} a ${qualifier} dependency of ${object(polity.parent.name)}, ${areaText(polity.parent)}`;
+            case 'federation':
+            case 'confederation':
+                return `${subject(polity.name)} a ${qualifier} ${polity.kind} of ${polity.memberSlugs.length} states, ${areaText(polity)}`;
         }
 
         return '';
     }
 
-    function countryLink(languoidCountry) {
-        if (languoidCountry.slug == country.slug) {
-            return languoidCountry.name.name;
+    function polityLink(languoidPolity) {
+        if (languoidPolity.slug == polity.slug) {
+            return languoidPolity.name.name;
         }
 
-        return <a onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectCountry(languoidCountry.slug); }} href={getCountryUrl(languoidCountry.slug)} key={languoidCountry.id}>{languoidCountry.name.name}</a>;
+        return <a onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectPolity(languoidPolity.slug); }} href={getPolityUrl(languoidPolity.slug)} key={languoidPolity.id}>{languoidPolity.name.name}</a>;
     }
 
     function languageDistributionNarrative(languoid, distribution, title) {
@@ -100,26 +98,26 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
             } else if (distribution.countries.length == 1) {
                 return <span>{languoid.name} is the only official language of the {languoid.family.name} family.</span>
             } else if (languoid.family.distribution.countries.length <= 5) {
-                return <span>{title} of the {languoid.family.name} family can be found in {formatList(distribution.countries.map((languoidCountry) => countryLink(languoidCountry)))}.</span>
+                return <span>{title} of the {languoid.family.name} family can be found in {formatList(distribution.countries.map((languoidPolity) => polityLink(languoidPolity)))}.</span>
             } else {
                 return <span>{title} of the {languoid.family.name} family can be found {distribution.continents.length == 1 ? 'only' : null} in {formatList(distribution.continents.map((continent) => continent.name.name))}.</span>
             }
         }
     }
 
-    function languageNarrative(languoid, state, introduction = ' the official language of ') {
+    function languageNarrative(languoid, introduction = ' the official language of ') {
         if (languoid) {
             return (
                 <>
                     <p><span>The <strong>{languoid.name}</strong> language{languoid.type == 'dialect' ? (', a dialect of ' + languoid.parent.name) + ',' : null} is
                         {introduction}
-                        {conjugate(state?.name.grammaticalNumber, "", "the ", "the ")}{state?.name.name}. </span>
+                        {conjugate(polity.name.grammaticalNumber, "", "the ", "the ")}{polity.name.name}. </span>
                         {languoid.type == 'creole' ?
                             <span>{languoid.name} is a Creole language influenced by {formatList(languoid.parents.map((parent) => languageName(parent)))}.</span> :
                             <span>{languoid.name} is {languoid.family?.name.startsWith(['A', 'E', 'I', 'O', 'U']) ? 'an' : 'a'} {languoid?.family?.name} language{languoid.genus? <>, belonging to the {languoid?.genus?.name} genus</> : null}. </span>}
-                        {languoid.family?.narrative ? formatNarrative(languoid.family.narrative, state) : null}
+                        {languoid.family?.narrative ? formatNarrative(languoid.family.narrative) : null}
                     </p>
-                    {languoid.parents ? <ul>{languoid.parents.map(parentLanguoid => <li>{languageNarrative(parentLanguoid, state, ` a contributing language of ${languoid.name}, the official language of `)}</li>)}</ul> : null}
+                    {languoid.parents ? <ul>{languoid.parents.map(parentLanguoid => <li key={parentLanguoid.id}>{languageNarrative(parentLanguoid, ` a contributing language of ${languoid.name}, the official language of `)}</li>)}</ul> : null}
                 </>
             )
         }
@@ -127,26 +125,26 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
         return null;
     }
 
-    function formatNarrative(narrative, state) {
-        return [...narrative.matchAll(/\[(.*?)\]\((.+?):(.+?)\)|([^\[]+)/g).map(match => {
+    function formatNarrative(narrative) {
+        return [...narrative.matchAll(/\[(.*?)\]\((.+?):(.+?)\)|([^\[]+)/g).map((match, index) => {
             if (match[4]) {
-                return <>{match[4]}</>
+                return <React.Fragment key={index}>{match[4]}</React.Fragment>
             }
 
-            if (match[2] == 'country' && match[3] != country.slug) {
+            if (match[2] == 'country' && match[3] != polity.slug) {
                 let slug = match[3];
                 let name = match[1];
-                return <a onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectCountry(slug); }} href={getCountryUrl(slug)}>{name}</a>
+                return <a key={index} onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectPolity(slug); }} href={getPolityUrl(slug)}>{name}</a>
             }
 
-            return <>{match[1]}</>
+            return <React.Fragment key={index}>{match[1]}</React.Fragment>
         })];
     }
 
-    function scriptNarrative(culture, state){
-        if (culture.script) {
+    function scriptNarrative() {
+        if (polity.script) {
             return (
-                <p>{culture.languoid ? <>The contemporary {culture.languoid.name} literary tradition is centered around</> : <>{conjugate(culture?.unitaryState?.name.grammaticalNumber, "", "The ", "The ")}{state?.name.name} uses</>} the <strong>{culture.script.name}</strong> writing system. The {culture.script.name} script is a {culture.script.case}, {culture.script.flow} {culture.script.type}, printed {culture.script.verticalOrientation} in {culture.script.flow}, {culture.script.fitting} {culture.script.format}.</p>
+                <p>{polity.languoid ? <>The contemporary {polity.languoid.name} literary tradition is centered around</> : <>{conjugate(polity.name.grammaticalNumber, "", "The ", "The ")}{polity.name.name} uses</>} the <strong>{polity.script.name}</strong> writing system. The {polity.script.name} script is a {polity.script.case}, {polity.script.flow} {polity.script.type}, printed {polity.script.verticalOrientation} in {polity.script.flow}, {polity.script.fitting} {polity.script.format}.</p>
             )
         }
     }
@@ -160,7 +158,7 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
             return (<>{items[0]}  and {items[1]}</>);
         }
 
-        return (<>{items.slice(0, -1).map((item) => <>{item}, </>)}and {items[items.length - 1]}</>);
+        return (<>{items.slice(0, -1).map((item, index) => <React.Fragment key={index}>{item}, </React.Fragment>)}and {items[items.length - 1]}</>);
     }
 
     function languageName(languoid) {
@@ -171,57 +169,47 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
         return (<strong>{languoid.name}</strong>);
     }
 
-    function countryName(culture){
-        switch (culture.stateType) {
-            case 'federated_state':
-                return culture.federatedState.name.name;
-            case 'unitary_state':
-                return culture.unitaryState.name.name;
-            case 'dependency':
-                return culture.dependency.name.name;
-        }
-
-        return '';
-    }
-
-    if (!country) {
+    if (!polity) {
         return null;
     }
 
-    // , has a population of {country?.population.toLocaleString()} people.
-    // , located in the region of {country?.state?.region.name}, on the continent of {country?.state?.region.continent.name}
+    // , has a population of {polity?.population.toLocaleString()} people.
+    // , located in the region of {polity?.state?.region.name}, on the continent of {polity?.state?.region.continent.name}
     return (
         <div className={'almanach'} style={{flex: 1, background: "#f5f5f5"}}>
             <div className={'overview'}>
-                <h1>{state.name.name}</h1>
-                {state.flag?.shape ? (
-                    <div className={"flag shape-" + state.flag?.shape}>
-                        <img src={"/storage/flags/" + country?.slug + ".svg"}/>
-                        {/*<div className="language-name">{country.flag?.shape}</div>*/}
+                <h1>{polity.name.name}</h1>
+                {polity.flag?.shape ? (
+                    <div className={"flag shape-" + polity.flag.shape}>
+                        <img src={"/storage/flags/" + polity?.slug + ".svg"}/>
+                        {/*<div className="language-name">{polity.flag?.shape}</div>*/}
                     </div>
                 ) : null}
-                {state.flag?.attribution ? (<p className={"attribution"}>by {state.flag?.attribution}</p>) : null}
+                {polity.flag?.attribution ? (<p className={"attribution"}>by {polity.flag.attribution}</p>) : null}
                 <h2>Overview</h2>
                 <table>
+                    <tbody>
                     <tr>
                         <th>Size</th>
-                        <td className={"value"}>{country.area.toLocaleString()} km²</td>
+                        <td className={"value"}>{polity.area.toLocaleString()} km²</td>
                     </tr>
                     <tr>
                         <th>Capital</th>
-                        <td className={"value"}>{state.capital}</td>
+                        <td className={"value"}>{polity.capital}</td>
                     </tr>
                     <tr>
                         <th>Population</th>
-                        <td className={"value"}>{country.population?.toLocaleString()}</td>
+                        <td className={"value"}>{polity.population?.toLocaleString()}</td>
                     </tr>
                     <tr>
                         <th>Density</th>
-                        <td className={"value"}>{country.population ? (country.population / country.area)?.toLocaleString() + ' per km²' : ''}</td>
+                        <td className={"value"}>{polity.population ? (polity.population / polity.area)?.toLocaleString() + ' per km²' : ''}</td>
                     </tr>
+                    </tbody>
                 </table>
                 <h2>Geoscheme</h2>
                 <table>
+                    <tbody>
                     <tr>
                         <th>Area</th>
                         <td className={"value"}>{geoscheme.area.name.name}</td>
@@ -234,32 +222,33 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
                         <th>Continent</th>
                         <td className={"value"}>{geoscheme.continent.name.name}</td>
                     </tr>
+                    </tbody>
                 </table>
             </div>
             <div className={'overview-side'}></div>
             <div className={'country'}>
                 <p>
-                    {countryText(country)}
+                    {polityText()}
                 </p>
             </div>
             <div className={'country-otl'}>
 
             </div>
             <div className={'language'}>
-                {languageNarrative(country.languoid, state)}
+                {languageNarrative(polity.languoid, polity.languoid?.role === 'lingua_franca' ? ' the lingua franca of ' : undefined)}
             </div>
             <div className={'language-sources'}>
-                {country?.languoid ? <h2>About the Language</h2> : null}
-                {country?.languoid ? <LanguageSourcesSection languoid={country?.languoid}/> : null}
-                {country?.languoid?.parents ? <h2>About the contributing Languages</h2> : null}
-                {country?.languoid?.parents?.filter(parentLanguoid => parentLanguoid.source.name).map(parentLanguoid => <LanguageSourcesSection key={parentLanguoid.id} languoid={parentLanguoid}/>)}
+                {polity?.languoid ? <h2>About the Language</h2> : null}
+                {polity?.languoid ? <LanguageSourcesSection languoid={polity?.languoid}/> : null}
+                {polity?.languoid?.parents ? <h2>About the contributing Languages</h2> : null}
+                {polity?.languoid?.parents?.filter(parentLanguoid => parentLanguoid.source.name).map(parentLanguoid => <LanguageSourcesSection key={parentLanguoid.id} languoid={parentLanguoid}/>)}
             </div>
             <div className={'script'}>
-                {scriptNarrative(country, state)}
+                {scriptNarrative()}
             </div>
             <div className={'script-sources'}>
-                {country?.script ? <h2>About the Script</h2> : null}
-                {country?.script ? <ScriptSourcesSection script={country?.script}/> : null}
+                {polity?.script ? <h2>About the Script</h2> : null}
+                {polity?.script ? <ScriptSourcesSection script={polity?.script}/> : null}
             </div>
 
             {/*var familyArticle = ['A', 'E', 'I', 'O', 'U'].includes(territory[8][0]) ? 'an' : 'a';

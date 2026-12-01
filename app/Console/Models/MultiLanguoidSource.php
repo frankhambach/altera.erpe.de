@@ -16,12 +16,12 @@ class MultiLanguoidSource extends Model
 
     private $children;
 
-    private $cultures;
+    private $polities;
 
     public function __construct(array $attributes = [])
     {
         $this->children = new Collection();
-        $this->cultures = new Collection();
+        $this->polities = new Collection();
         parent::__construct($attributes);
     }
 
@@ -30,8 +30,9 @@ class MultiLanguoidSource extends Model
         return $this->children;
     }
 
-    public function cultures(): Collection
+    /** @return Collection<int, \App\Models\Polity> the polities speaking this languoid */
+    public function polities(): Collection
     {
-        return $this->cultures;
+        return $this->polities;
     }
 }

@@ -2,31 +2,30 @@
 
 namespace App\Models;
 
-use App\Support\HasGeometry;
-use App\Support\HasName;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Support\HasNames;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * The lowest level of the geoscheme. An area that spans regions has no
+ * quarter; its polities then carry their region themselves.
+ */
 class Area extends Model
 {
-    use HasFactory;
-    use HasGeometry;
-    use HasName;
+    use HasNames;
 
     protected $fillable = ['quarterId', 'slug'];
 
-    protected $with = ['name', 'countries', 'dependencies'];
-
-    public function countries()
+    /**
+     * Polities that place themselves in this area. Members take their parent's
+     * area and are not among them.
+     */
+    public function polities(): HasMany
     {
-        return $this->hasMany(Country::class);
+        return $this->hasMany(Polity::class);
     }
 
-    public function dependencies()
-    {
-        return $this->hasMany(Dependency::class);
-    }
-
-    public function quarter()
+    public function quarter(): BelongsTo
     {
         return $this->belongsTo(Quarter::class);
     }

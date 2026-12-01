@@ -2,17 +2,14 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
+use App\Enums\Dimension;
 
-class Epidoxy extends Model
+/**
+ * A node of the epidoxies dimension. Epidoxies share no names with religions
+ * or sects and form no hierarchy, so they are a dimension of their own rather
+ * than part of the religions graph.
+ */
+class Epidoxy extends Node
 {
-    use HasFactory;
-
-    protected $fillable = ['name', 'slug'];
-
-    public function cultures()
-    {
-        return $this->hasMany(Culture::class);
-    }
+    public const DIMENSION = Dimension::Epidoxies;
 }

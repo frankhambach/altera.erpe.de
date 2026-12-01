@@ -2,26 +2,22 @@
 
 namespace App\Models;
 
-use App\Support\HasGeometry;
-use App\Support\HasName;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Support\HasNames;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Quarter extends Model
 {
-    use HasFactory;
-    use HasGeometry;
-    use HasName;
+    use HasNames;
 
     protected $fillable = ['regionId', 'slug'];
 
-    protected $with = ['name'];
-
-    public function areas()
+    public function areas(): HasMany
     {
         return $this->hasMany(Area::class);
     }
 
-    public function region()
+    public function region(): BelongsTo
     {
         return $this->belongsTo(Region::class);
     }

@@ -16,17 +16,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot()
     {
+        // Every node subclass reports `node` as its morph class, so the one
+        // entry covers all taxonomies; reads hydrate the right subclass.
         Relation::enforceMorphMap([
             'area' => 'App\Models\Area',
             'continent' => 'App\Models\Continent',
-            'country' => 'App\Models\Country',
-            'dependency' => 'App\Models\Dependency',
-            'federal_state' => 'App\Models\FederalState',
-            'federated_state' => 'App\Models\FederatedState',
             'landmass' => 'App\Models\Landmass',
+            'node' => 'App\Models\Node',
+            'polity' => 'App\Models\Polity',
             'quarter' => 'App\Models\Quarter',
             'region' => 'App\Models\Region',
-            'unitary_state' => 'App\Models\UnitaryState',
         ]);
 
         Model::preventLazyLoading(true);

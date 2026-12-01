@@ -2,21 +2,17 @@
 
 namespace App\Models;
 
-use App\Support\HasGeometry;
-use App\Support\HasName;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Support\HasNames;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/** The top of the geoscheme. */
 class Landmass extends Model
 {
-    use HasFactory;
-    use HasGeometry;
-    use HasName;
+    use HasNames;
 
     protected $fillable = ['slug'];
 
-    protected $with = ['name', 'continents'];
-
-    public function continents()
+    public function continents(): HasMany
     {
         return $this->hasMany(Continent::class);
     }

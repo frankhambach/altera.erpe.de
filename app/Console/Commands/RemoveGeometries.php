@@ -2,38 +2,21 @@
 
 namespace App\Console\Commands;
 
-use App\Models\TerritoryGeometry;
+use App\Console\Concerns\ResetsTables;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 class RemoveGeometries extends Command
 {
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Command description';
+    use ResetsTables;
 
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
+    protected $description = 'Delete every polity geometry';
+
     protected $signature = 'remove:geometries';
 
-    /**
-     * Execute the console command.
-     */
-    public function handle()
+    public function handle(): int
     {
-        $this->resetTable(TerritoryGeometry::class);
-    }
+        $this->resetTable('geometries');
 
-    private function resetTable($model)
-    {
-        $model::query()->delete();
-        $tableName = with(new $model)->getTable();
-        DB::statement("ALTER TABLE $tableName AUTO_INCREMENT = 1;");
+        return Command::SUCCESS;
     }
 }

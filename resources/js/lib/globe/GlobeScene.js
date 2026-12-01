@@ -3,7 +3,7 @@ import {lonLatToVector} from '@/lib/geo/vector';
 import {getBaseScale} from '@/lib/geo/viewport';
 import {createVisibilityTest} from '@/lib/globe/culling';
 import {createLabelLayer} from '@/lib/globe/LabelLayer';
-import {labelClasses, territoryClasses} from '@/lib/map/classNames';
+import {labelClasses, polityClasses} from '@/lib/map/classNames';
 
 /**
  * Everything drawn inside the map's <svg>.
@@ -19,7 +19,7 @@ import {labelClasses, territoryClasses} from '@/lib/map/classNames';
  * React owns nothing inside this element; the scene owns nothing outside it.
  *
  * Layers are appended in paint order and never reordered:
- *   background · graticules · territories · selected outline · labels · shading
+ *   background · graticules · polities · selected outline · labels · shading
  */
 export function createGlobeScene({svgElement, getViewport, camera, maxScale, getHandlers}) {
     const svg = d3.select(svgElement);
@@ -40,8 +40,8 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         .attr('stroke-opacity', 0.5)
         .attr('stroke-width', 0.5);
 
-    const territoryLayer = svg.append('g').attr('class', 'territories');
-    const selectionLayer = svg.append('g').attr('class', 'current-territories');
+    const polityLayer = svg.append('g').attr('class', 'polities');
+    const selectionLayer = svg.append('g').attr('class', 'current-polities');
     const labelLayer = createLabelLayer(svg);
 
     const defs = svg.append('defs');
@@ -116,7 +116,7 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         render,
 
         /**
-         * Paint everything sharing the hovered territory's groups.
+         * Paint everything sharing the hovered polity's groups.
          *
          * Pass '' to clear. The class list is rebuilt from scratch each time
          * rather than edited in place, so there is nothing to parse back out
@@ -136,39 +136,39 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         /**
          * Apply new data, classes or selection.
          *
-         * Listeners are bound only to entering territories; classes and
+         * Listeners are bound only to entering features; classes and
          * geometry are applied to the merged selection, so there is one copy
          * of each. Handlers are read through `getHandlers` at call time rather
          * than captured, which is what lets them see current props without the
          * component mirroring anything into refs.
          */
-        setData({territories, bounds, culturesById, groupIdsBySubGroupId, currentSlug}) {
+        setData({features, bounds, politiesById, groupIdsBySubGroupId, currentSlug}) {
             boundsById = bounds;
 
-            const classContext = {culturesById, groupIdsBySubGroupId, currentSlug};
+            const classContext = {politiesById, groupIdsBySubGroupId, currentSlug};
 
-            territoryLayer.selectAll('path')
-                .data(territories, feature => feature.properties.id)
+            polityLayer.selectAll('path')
+                .data(features, feature => feature.properties.id)
                 .join(enter => enter.append('path')
                     .on('mouseover', (event, feature) => getHandlers().onHover(event, feature))
                     .on('mousemove', event => getHandlers().onMove(event))
                     .on('mouseout', () => getHandlers().onLeave())
                     .on('click', (event, feature) => getHandlers().onSelect(event, feature)))
-                .attr('class', feature => territoryClasses(feature, classContext))
+                .attr('class', feature => polityClasses(feature, classContext))
                 .attr('d', path);
 
-            const selected = territories.filter(feature => feature.properties.slug === currentSlug);
+            const selected = features.filter(feature => feature.properties.slug === currentSlug);
 
             selectionLayer.selectAll('path')
                 .data(selected, feature => feature.properties.id)
                 .join('path')
-                .attr('class', 'current-territory');
+                .attr('class', 'current-polity');
 
             // Labels are placed greedily, so order is priority: the selected
-            // country first, then largest to smallest.
+            // polity first, then largest to smallest.
             const byPriority = [
                 ...selected,
-                ...territories
+                ...features
                     .filter(feature => feature.properties.slug !== currentSlug)
                     .sort((a, b) => d3.geoArea(b) - d3.geoArea(a))
             ];

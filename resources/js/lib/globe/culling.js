@@ -3,7 +3,7 @@ import {dot} from '@/lib/geo/vector';
 /**
  * Labels need more clearance than shapes.
  *
- * A territory is worth drawing the moment any sliver of it rounds the horizon,
+ * A polity is worth drawing the moment any sliver of it rounds the horizon,
  * but a label sitting right on the edge is unreadable and its anchor point is
  * badly distorted, so labels are dropped while still well inside the rim.
  */

@@ -2,63 +2,49 @@
 
 namespace App\Models;
 
-use App\Enums\LanguoidType;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Enums\Dimension;
+use App\Enums\NodeKind;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-class Languoid extends Model
+/**
+ * A node of the languages dimension: a language (lect, dialect, creole) or a
+ * group of languages (family, genus, branch).
+ */
+class Languoid extends Node
 {
-    use HasFactory;
+    public const DIMENSION = Dimension::Languages;
 
-    protected $casts = [
-        'type' => LanguoidType::class,
-    ];
-
-    protected $fillable = ['name', 'slug', 'type', 'family_languoid_id', 'genus_languoid_id'];
-
-    protected $with = ['source'];
-
-    public function children()
+    /**
+     * The families this languoid belongs to, itself included if it is one. One
+     * for most languoids; a creole has one per parent line.
+     */
+    public function families(): BelongsToMany
     {
-        return $this->belongsToMany(Languoid::class, 'languoids_languoids', 'parent_languoid_id', 'child_languoid_id');
+        return $this->ancestors()->where('nodes.kind', NodeKind::Family);
     }
 
-    public function cultures()
+    /** The genera this languoid belongs to, itself included if it is one. */
+    public function genera(): BelongsToMany
     {
-        return $this->hasMany(Culture::class);
+        return $this->ancestors()->where('nodes.kind', NodeKind::Genus);
     }
 
-    public function family()
+    /**
+     * Leaves out creoles and everything descending from one, such as a
+     * creole's dialects.
+     *
+     * The closure connects a creole to every family it descends from, so a
+     * family's descendants include creoles it only contributed to. Apply this
+     * to count the family's own languages.
+     */
+    public function scopeOutsideCreoles(Builder $query): Builder
     {
-        return $this->belongsTo(Languoid::class, 'family_languoid_id');
-    }
-
-    public function familyMembers()
-    {
-        return $this->hasMany(Languoid::class, 'family_languoid_id');
-    }
-
-    public function genus()
-    {
-        return $this->belongsTo(Languoid::class, 'genus_languoid_id');
-    }
-
-    public function genusMembers()
-    {
-        return $this->hasMany(Languoid::class, 'genus_languoid_id');
-    }
-
-    public function parents()
-    {
-        return $this->belongsToMany(Languoid::class, 'languoids_languoids', 'child_languoid_id', 'parent_languoid_id');
-    }
-
-    public function representation()
-    {
-        return $this->hasOne(LanguoidRepresentation::class);
-    }
-
-    public function source()
-    {
-        return $this->hasOne(LanguoidSource::class);
+        return $query->whereNotExists(fn ($query) => $query
+            ->selectRaw('1')
+            ->from('node_ancestors as creole_line')
+            ->join('nodes as creole', 'creole.id', '=', 'creole_line.ancestor_id')
+            ->whereColumn('creole_line.descendant_id', 'nodes.id')
+            ->where('creole.kind', NodeKind::Creole->value));
     }
 }

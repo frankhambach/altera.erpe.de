@@ -2,40 +2,33 @@
 
 namespace App\Models;
 
-use App\Support\HasGeometry;
-use App\Support\HasName;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Support\HasNames;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/** `color` is the region's map colour as six hex digits. */
 class Region extends Model
 {
-    use HasFactory;
-    use HasGeometry;
-    use HasName;
+    use HasNames;
 
-    protected $fillable = ['continentId', 'slug'];
+    protected $fillable = ['color', 'continentId', 'slug'];
 
-    public function continent()
+    public function continent(): BelongsTo
     {
         return $this->belongsTo(Continent::class);
     }
 
-    public function countries()
+    /**
+     * Polities that place themselves in this region. Members take their
+     * parent's region and are not among them.
+     */
+    public function polities(): HasMany
     {
-        return $this->hasMany(Country::class);
+        return $this->hasMany(Polity::class);
     }
 
-    public function dependencies()
-    {
-        return $this->hasMany(Dependency::class);
-    }
-
-    public function quarters()
+    public function quarters(): HasMany
     {
         return $this->hasMany(Quarter::class);
-    }
-
-    public function representation()
-    {
-        return $this->morphOne(TerritoryRepresentation::class, 'territory');
     }
 }

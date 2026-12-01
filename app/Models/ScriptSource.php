@@ -2,16 +2,15 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/** A script's real-world codes. */
 class ScriptSource extends Model
 {
-    use HasFactory;
+    protected $fillable = ['isoCode', 'omniglotCode'];
 
-    protected $fillable = ['isoCode', 'name', 'notes', 'omniglotCode', 'scriptId', 'wikidataId'];
-
-    public function script()
+    public function source(): BelongsTo
     {
-        return $this->hasOne(Script::class);
+        return $this->belongsTo(Source::class);
     }
 }

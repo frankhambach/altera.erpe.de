@@ -2,19 +2,24 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\ResetsTables;
+use App\Console\Models\LanguoidType;
 use App\Console\Models\MultiLanguoid;
 use App\Console\Models\MultiLanguoidSource;
-use App\Enums\FederatedStateType;
-use App\Enums\LanguoidType;
-use App\Models\Dependency;
-use App\Models\FederatedState;
+use App\Enums\AssignmentRole;
+use App\Enums\Dimension;
+use App\Enums\NameKind;
+use App\Enums\NodeKind;
+use App\Enums\NodeLevel;
+use App\Enums\PolityKind;
 use App\Models\Languoid;
 use App\Models\LanguoidSource;
-use App\Models\Region;
-use App\Models\TerritoryName;
-use App\Models\UnitaryState;
+use App\Models\Polity;
+use App\Support\Graph\NodeGraph;
+use App\Support\Import\NameNormalizer;
+use App\Support\Import\PolityDirectory;
+use App\Support\JoinsNames;
 use Illuminate\Console\Command;
-use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -23,42 +28,48 @@ use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
+/**
+ * Imports the languages graph and assigns each polity its language.
+ *
+ * The sheets list a language per polity with its ancestry, and the same
+ * language under several Glottolog entries where its varieties differ. The
+ * rows are first staged as `MultiLanguoid`s; consolidating them turns a
+ * language with several entries into one node with a dialect per entry, and
+ * names those dialects after the polities speaking them.
+ */
 class ImportLanguoids extends Command
 {
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Command description';
+    use JoinsNames;
+    use ResetsTables;
 
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
+    protected $description = 'Import the languages graph and each polity\'s language, replacing both';
+
     protected $signature = 'import:languoids {spreadsheet} {--dialects=}';
 
     private Collection $dialectLanguoids;
 
+    private PolityDirectory $directory;
+
+    /** @var Collection<string, MultiLanguoid> keyed by level and name */
     private Collection $languoids;
 
-    /**
-     * Execute the console command.
-     *
-     * @return int
-     */
-    public function handle()
+    /** @var array<int, LanguoidSource> node id => its Glottolog entry */
+    private array $languoidSources = [];
+
+    /** @var array<string, Languoid> slug => node, for the nodes created so far */
+    private array $nodesBySlug = [];
+
+    public function handle(): int
     {
         $this->languoids = new Collection();
         $this->dialectLanguoids = new Collection();
+        $this->directory = new PolityDirectory();
+        $this->languoidSources = [];
+        $this->nodesBySlug = [];
 
-        $this->resetTable(LanguoidSource::class);
-        $this->resetTable(Languoid::class);
+        $this->purgeDimension(Dimension::Languages);
 
-        $reader = new Xlsx();
-        $fileName = $this->argument('spreadsheet');
-        $spreadsheet = $reader->load($fileName);
+        $spreadsheet = (new Xlsx())->load($this->argument('spreadsheet'));
 
         if ($this->option('dialects')) {
             $this->readDialectLanguoids($this->option('dialects'));
@@ -67,11 +78,13 @@ class ImportLanguoids extends Command
         $this->readCreoleLanguoids($spreadsheet, 'CreoleRef');
         $this->readCreoleLanguoids($spreadsheet, 'ArgotRef');
         $this->readLanguoids($spreadsheet);
+        $this->mergeCodelessLanguagesIntoGroups();
         $this->consolidateLanguoids($this->languoids->where(fn ($languoid) => $languoid->parents()->count() == 0)->sortBy('name'));
         $this->readFamilyLanguoids($spreadsheet);
-        $this->populateFamilyAndGenusRelationships();
+
+        (new NodeGraph())->rebuild(Dimension::Languages);
+        $this->warnAboutIsolates();
         $this->populateLanguoidFamilyNarratives();
-        //$this->writeLanguoids();
 
         return Command::SUCCESS;
     }
@@ -84,7 +97,6 @@ class ImportLanguoids extends Command
             $name = $names;
         }
 
-        //$this->info('Adding MultiLanguoid '.$name);
         if ($type == LanguoidType::Branch && $names instanceof Collection) {
             switch ($names->count()) {
                 case 1:
@@ -96,22 +108,20 @@ class ImportLanguoids extends Command
             }
         }
 
-        $languoidExists = $this->languoids->has($name);
+        // A group and a language may share a name; they are different
+        // languoids and are staged apart.
+        $stagingKey = $this->stagingKey($type->level(), $name);
+        $languoidExists = $this->languoids->has($stagingKey);
         if (! $languoidExists) {
-            $this->languoids[$name] = new MultiLanguoid(['name' => $name, 'type' => $type]);
+            $this->languoids[$stagingKey] = new MultiLanguoid(['name' => $name, 'type' => $type]);
         }
 
-        $languoid = $this->languoids[$name];
+        $languoid = $this->languoids[$stagingKey];
 
         if (Arr::has($languoidSourceValues, 'glottologCode')) {
             if (! preg_match('/^[a-z]{4}[0-9]{4}$/', $languoidSourceValues['glottologCode'])) {
                 $this->warn("Invalid Glottolog code {$languoidSourceValues['glottologCode']} for $name ({$languoidSourceValues['name']})");
             }
-
-            //$sameGlottologLanguoid = $languoid->sources()->first(fn ($source) => $source->glottologCode == $languoidSourceValues['glottologCode'] && $source->notes != $languoidSourceValues['notes']);
-            //if ($sameGlottologLanguoid) {
-            //    $this->warn("For languoid $name there is a source with the same Glottolog code $sameGlottologLanguoid->glottologCode but different notes $sameGlottologLanguoid->notes vs. {$languoidSourceValues['notes']}");
-            //}
         }
 
         $key = $this->getMultilanguoidSourceKey($languoidSourceValues);
@@ -120,19 +130,15 @@ class ImportLanguoids extends Command
         }
 
         if (Arr::has($languoidSourceValues, 'children')) {
-            //$this->info('Children:');
-            //$this->info(Arr::join(Arr::map($languoidSourceValues['children'], fn ($child) => '    '.$child->name), "\n"));
             foreach ($languoidSourceValues['children'] as $childLanguoid) {
                 $languoid->sources()[$key]->children()->push($childLanguoid);
                 $childLanguoid->parents()->push($languoid);
             }
         }
 
-        if (Arr::has($languoidSourceValues, 'cultures')) {
-            //$this->info('Cultures:');
-            //$this->info(Arr::join(Arr::map($languoidSourceValues['cultures'], fn ($culture) => '    '.$culture->slug), "\n"));
-            foreach ($languoidSourceValues['cultures'] as $culture) {
-                $languoid->sources()[$key]->cultures()->push($culture);
+        if (Arr::has($languoidSourceValues, 'polities')) {
+            foreach ($languoidSourceValues['polities'] as $polity) {
+                $languoid->sources()[$key]->polities()->push($polity);
             }
         }
 
@@ -194,9 +200,6 @@ class ImportLanguoids extends Command
     private function consolidateLanguoids(Collection $multiLanguoids, Languoid $parentLanguoid = null): void
     {
         foreach ($multiLanguoids as $multiLanguoid) {
-            /*$this->info("Consolidating $multiLanguoid->name\n".$multiLanguoid->sources()->map(function (MultiLanguoidSource $multiLanguoidSource) {
-                return '    '.$multiLanguoidSource->glottologCode.' ('.$multiLanguoidSource->notes.') of '.$multiLanguoidSource->cultures()->map(fn ($culture) => $culture->slug)->join(', ');
-            })->join("\n"));*/
             if ($multiLanguoid->languoid) {
                 if ($parentLanguoid) {
                     $multiLanguoid->languoid->parents()->attach($parentLanguoid);
@@ -240,54 +243,16 @@ class ImportLanguoids extends Command
                         $name = '';
                         $dialectLanguoid = $this->dialectLanguoids->first(fn ($dialectLanguoid) => $dialectLanguoid->sources()->first()->name === $source->name && $dialectLanguoid->sources()->first()->notes === $source->notes && $dialectLanguoid->sources()->first()->glottologCode === $source->glottologCode);
                         if ($dialectLanguoid) {
-                            //$this->info("Found predefined dialect name $dialectLanguoid->name");
                             $name = $dialectLanguoid->name;
                         } else {
-                            //$this->info("Deriving dialect name for $multiLanguoid->name ($source->glottologCode : $source->notes)");
-                            $territory = null;
-                            if ($source->cultures()->count() == 1) {
-                                $territory = $source->cultures()->first()->state;
-                            } else {
-                                $independentCultures = $source->cultures()->where(fn ($culture) => ! ($culture->state instanceof Dependency));
-                                if ($independentCultures->count() == 1) {
-                                    $territory = $independentCultures->first()->state;
-                                } else {
-                                    // $nonCapitalCultures = $source->cultures()->where(fn ($culture) => ! ($culture->state instanceof FederatedState && $culture->state->type == FederatedStateType::Archidistrict));
-                                }
-                            }
-
-                            if ($territory) {
-                                if ($territory instanceof FederatedState && $territory->type == FederatedStateType::Archidistrict) {
-                                    $territory = $territory->federalState;
-                                }
-
-                                if ($territory->demonym) {
-                                    if ($territory->demonym->adjective == $multiLanguoid->name) {
-                                        if ($territory instanceof UnitaryState) {
-                                            $areaName = $territory->country->area->name->name;
-                                            if (Str::endsWith($areaName, 'ia')) {
-                                                $name = "{$areaName}n $multiLanguoid->name";
-                                            }
-                                        }
-                                    } else {
-                                        $name = "{$territory->demonym->adjective} $multiLanguoid->name";
-                                    }
-                                } else {
-                                    $name = $territory->name->name.' '.$multiLanguoid->name;
-                                }
-                            } else {
-                                // TODO: for now until we have usable dialect names
-                                // $name = $multiLanguoid->name;
-                            }
+                            $name = $this->deriveDialectName($multiLanguoid->name, $source);
                         }
 
                         if (! $name) {
                             $this->warn("Could not determine name for dialect $source->name ($source->glottologCode: $source->notes)");
                         }
 
-                        //$this->info("{$source->children()->map(fn ($childLanguoid) => $childLanguoid->name)->join(', ')};$multiLanguoid->name;$name;{$source->cultures()->map(fn ($culture) => $culture->state->name->name)->join(', ')};$source->name;$source->isoCode;$source->glottologCode;$source->notes");
                         if ($name) {
-                            //$this->info("Determined dialect name $name");
                             $childLanguoid = $this->createLanguoid($name, LanguoidType::Dialect, $source);
                             $childLanguoid->parents()->attach($languoid);
                             $this->consolidateLanguoids($source->children(), $childLanguoid);
@@ -296,27 +261,100 @@ class ImportLanguoids extends Command
                 }
             }
 
-            if ($parentLanguoid && $parentLanguoid->source && $multiLanguoid->languoid && $multiLanguoid->languoid->source && $multiLanguoid->languoid->source->glottologCode == $parentLanguoid->source->glottologCode) {
-                $multiLanguoid->languoid->source->isoCode = null;
-                $multiLanguoid->languoid->source->glottologCode = null;
-                $multiLanguoid->languoid->source->save();
+            // A languoid sharing its parent's Glottolog entry is not a
+            // separate entry; keep the code on the parent only.
+            $parentSource = $parentLanguoid ? $this->languoidSources[$parentLanguoid->id] ?? null : null;
+            $ownSource = $multiLanguoid->languoid ? $this->languoidSources[$multiLanguoid->languoid->id] ?? null : null;
+            if ($parentSource && $ownSource && $ownSource->glottologCode == $parentSource->glottologCode) {
+                $ownSource->isoCode = null;
+                $ownSource->glottologCode = null;
+                $ownSource->save();
             }
         }
     }
 
+    /**
+     * Creates the node with its name and, if it has a Glottolog entry, that
+     * entry and an assignment for every polity speaking it.
+     *
+     * A row without a Glottolog code names no language of the polity: such a
+     * polity, like a largely untouched mandate where lects of several families
+     * are spoken, has no main language and stays unassigned.
+     */
     private function createLanguoid(string $name, LanguoidType $type, MultiLanguoidSource $multiLanguoidSource = null): Languoid
     {
-        $languoid = Languoid::create(['slug' => Str::slug($name), 'name' => $name, 'type' => $type]);
-        if ($multiLanguoidSource && $multiLanguoidSource->glottologCode) {
-            $languoid->source()->create($multiLanguoidSource->toArray());
+        $languoid = Languoid::create(['slug' => $this->slugFor($name, $type->level()), 'level' => $type->level()]);
+        $languoid->names()->create(['kind' => NameKind::Short, 'text' => $name]);
+        $this->nodesBySlug[$languoid->slug] = $languoid;
 
-            foreach ($multiLanguoidSource->cultures() as $culture) {
-                $culture->languoidId = $languoid->id;
-                $culture->save();
-            }
+        if (! $multiLanguoidSource?->glottologCode) {
+            return $languoid;
+        }
+
+        $source = $languoid->source()->create(['name' => $multiLanguoidSource->name, 'notes' => $multiLanguoidSource->notes]);
+        $this->languoidSources[$languoid->id] = $source->languoidSource()->create([
+            'status' => $multiLanguoidSource->status,
+            'glottologCode' => $multiLanguoidSource->glottologCode,
+            'isoCode' => $multiLanguoidSource->isoCode,
+        ]);
+
+        foreach ($multiLanguoidSource->polities() as $polity) {
+            // A union's language is the one its members share; it does not
+            // colour the map, the members' own languages do.
+            $role = $polity->kind->isFederal() ? AssignmentRole::LinguaFranca : AssignmentRole::Primary;
+            $polity->assignments()->updateOrCreate(
+                ['dimension' => Dimension::Languages, 'role' => $role, 'rank' => 1],
+                ['nodeId' => $languoid->id],
+            );
         }
 
         return $languoid;
+    }
+
+    /**
+     * Names a dialect after the one polity speaking it: by the polity's
+     * demonym, or by its name where it has no demonym. A capital territory
+     * stands for its union. Empty when no single polity can be picked.
+     */
+    private function deriveDialectName(string $languageName, MultiLanguoidSource $source): string
+    {
+        $polity = null;
+        if ($source->polities()->count() == 1) {
+            $polity = $source->polities()->first();
+        } else {
+            $independent = $source->polities()->where(fn (Polity $polity) => $polity->kind !== PolityKind::Dependency);
+            if ($independent->count() == 1) {
+                $polity = $independent->first();
+            }
+        }
+
+        if (! $polity) {
+            return '';
+        }
+
+        if ($polity->kind === PolityKind::Archidistrict) {
+            $polity = $polity->parent;
+        }
+
+        $adjective = $polity->nameOf(NameKind::DemonymAdjective)?->text;
+        if ($adjective === null) {
+            return $polity->nameText().' '.$languageName;
+        }
+
+        if ($adjective != $languageName) {
+            return "$adjective $languageName";
+        }
+
+        // The language is named after the people: name the dialect after the
+        // area instead, where the area's name allows it.
+        if (in_array($polity->kind, [PolityKind::Independency, PolityKind::Mandate], true)) {
+            $areaName = $polity->area->nameText();
+            if (Str::endsWith($areaName, 'ia')) {
+                return "{$areaName}n $languageName";
+            }
+        }
+
+        return '';
     }
 
     private function formatList(array $items): string
@@ -337,7 +375,7 @@ class ImportLanguoids extends Command
 
     private function getAncestorNames(Worksheet $sheet, int $start, int $end, int $rowIndex): Collection
     {
-        return collect(range($start, $end))->map(fn ($index) => trim($sheet->getCell([$index, $rowIndex])->getValue(), " \n\r\t\v\x00 "))->takeWhile(fn ($ancestorName) => $ancestorName && $ancestorName != 'N/A')->reverse();
+        return collect(range($start, $end))->map(fn ($index) => NameNormalizer::trim($sheet->getCell([$index, $rowIndex])->getValue()))->takeWhile(fn ($ancestorName) => $ancestorName && $ancestorName != 'N/A')->reverse();
     }
 
     private function getMultilanguoidSourceKey(array|MultiLanguoidSource $source): string
@@ -349,94 +387,57 @@ class ImportLanguoids extends Command
         }
     }
 
-    private function getNarrative(LanguoidType $languoidType, Languoid $familyLanguoid, $territoryCountPerContinent): string
+    /**
+     * A sentence on where a family's languages are spoken. `$creoles` switches
+     * from the family's own languages to the creoles it contributed to.
+     */
+    private function getNarrative(bool $creoles, Languoid $familyLanguoid, $polityCountPerContinent): string
     {
-        if ($languoidType == LanguoidType::Creole) {
-            $territories = DB::table('languoids as creole_languoids')
-                ->leftJoin('languoids_languoids', fn (JoinClause $join) => $join->on('languoids_languoids.child_languoid_id', '=', 'creole_languoids.id'))
-                ->leftJoin('languoids', fn (JoinClause $join) => $join->on('languoids_languoids.parent_languoid_id', '=', 'languoids.id'))
-                ->leftJoin('cultures', 'languoids_languoids.child_languoid_id', '=', 'cultures.languoid_id')
-                ->leftJoin('territory_names as state_names', fn (JoinClause $join) => $join->on('state_names.territory_id', '=', 'cultures.state_id')->on('state_names.territory_type', '=', 'cultures.state_type'))
-                ->leftJoin('unitary_states', fn (JoinClause $join) => $join->on('unitary_states.id', '=', 'cultures.state_id')->on('cultures.state_type', '=', DB::raw('\'unitary_state\'')))
-                ->leftJoin('countries as unitary_state_countries', fn (JoinClause $join) => $join->on('unitary_state_countries.state_id', '=', 'unitary_states.id')->on('unitary_state_countries.state_type', '=', DB::raw('\'unitary_state\'')))
-                ->leftJoin('federated_states', fn (JoinClause $join) => $join->on('federated_states.id', '=', 'cultures.state_id')->on('cultures.state_type', '=', DB::raw('\'federated_state\'')))
-                ->leftJoin('federal_states', fn (JoinClause $join) => $join->on('federal_states.id', '=', 'federated_states.federal_state_id'))
-                ->leftJoin('countries as federal_state_countries', fn (JoinClause $join) => $join->on('federal_state_countries.state_id', '=', 'federal_states.id')->on('federal_state_countries.state_type', '=', DB::raw('\'federal_state\'')))
-                ->leftJoin('dependencies', fn (JoinClause $join) => $join->on('dependencies.id', '=', 'cultures.state_id')->on('cultures.state_type', '=', DB::raw('\'dependency\'')))
-                ->leftJoin('regions', fn (JoinClause $join) => $join->on('regions.id', '=', DB::raw('coalesce(dependencies.region_id, unitary_state_countries.region_id, federal_state_countries.region_id)')))
-                ->leftJoin('territory_names as region_names', fn (JoinClause $join) => $join->on('region_names.territory_id', '=', 'regions.id')->on('region_names.territory_type', '=', DB::raw('\'region\'')))
-                ->leftJoin('continents', fn (JoinClause $join) => $join->on('continents.id', '=', 'regions.continent_id'))
-                ->leftJoin('territory_names as continent_names', fn (JoinClause $join) => $join->on('continent_names.territory_id', '=', 'continents.id')->on('continent_names.territory_type', '=', DB::raw('\'continent\'')))
-                ->whereIn('cultures.state_type', ['unitary_state', 'federated_state', 'dependency'])
-                ->where('languoids.family_languoid_id', '=', $familyLanguoid->id)
-                ->where('creole_languoids.type', '=', 'creole')
-                ->select('languoids.name as languoid_name',
-                    DB::raw('coalesce(dependencies.slug, unitary_states.slug, federated_states.slug) as state_slug'),
-                    'state_names.name as state_name', 'state_names.grammatical_number as state_grammatical_number',
-                    'regions.slug as region_slug', 'region_names.name as region_name', 'region_names.grammatical_number as region_grammatical_number',
-                    'continents.slug as continent_slug', 'continent_names.name as continent_name', 'continent_names.grammatical_number as continent_grammatical_number')
-                ->get();
-        } else {
-            $territories = DB::table('languoids')
-                ->leftJoin('cultures', 'languoids.id', '=', 'cultures.languoid_id')
-                ->leftJoin('territory_names as state_names', fn (JoinClause $join) => $join->on('state_names.territory_id', '=', 'cultures.state_id')->on('state_names.territory_type', '=', 'cultures.state_type'))
-                ->leftJoin('unitary_states', fn (JoinClause $join) => $join->on('unitary_states.id', '=', 'cultures.state_id')->on('cultures.state_type', '=', DB::raw('\'unitary_state\'')))
-                ->leftJoin('countries as unitary_state_countries', fn (JoinClause $join) => $join->on('unitary_state_countries.state_id', '=', 'unitary_states.id')->on('unitary_state_countries.state_type', '=', DB::raw('\'unitary_state\'')))
-                ->leftJoin('federated_states', fn (JoinClause $join) => $join->on('federated_states.id', '=', 'cultures.state_id')->on('cultures.state_type', '=', DB::raw('\'federated_state\'')))
-                ->leftJoin('federal_states', fn (JoinClause $join) => $join->on('federal_states.id', '=', 'federated_states.federal_state_id'))
-                ->leftJoin('countries as federal_state_countries', fn (JoinClause $join) => $join->on('federal_state_countries.state_id', '=', 'federal_states.id')->on('federal_state_countries.state_type', '=', DB::raw('\'federal_state\'')))
-                ->leftJoin('dependencies', fn (JoinClause $join) => $join->on('dependencies.id', '=', 'cultures.state_id')->on('cultures.state_type', '=', DB::raw('\'dependency\'')))
-                ->leftJoin('regions', fn (JoinClause $join) => $join->on('regions.id', '=', DB::raw('coalesce(dependencies.region_id, unitary_state_countries.region_id, federal_state_countries.region_id)')))
-                ->leftJoin('territory_names as region_names', fn (JoinClause $join) => $join->on('region_names.territory_id', '=', 'regions.id')->on('region_names.territory_type', '=', DB::raw('\'region\'')))
-                ->leftJoin('continents', fn (JoinClause $join) => $join->on('continents.id', '=', 'regions.continent_id'))
-                ->leftJoin('territory_names as continent_names', fn (JoinClause $join) => $join->on('continent_names.territory_id', '=', 'continents.id')->on('continent_names.territory_type', '=', DB::raw('\'continent\'')))
-                ->whereIn('cultures.state_type', ['unitary_state', 'federated_state', 'dependency'])
-                ->where('languoids.family_languoid_id', '=', $familyLanguoid->id)
-                ->select('languoids.name as languoid_name',
-                    DB::raw('coalesce(dependencies.slug, unitary_states.slug, federated_states.slug) as state_slug'),
-                    'state_names.name as state_name', 'state_names.grammatical_number as state_grammatical_number',
-                    'regions.slug as region_slug', 'region_names.name as region_name', 'region_names.grammatical_number as region_grammatical_number',
-                    'continents.slug as continent_slug', 'continent_names.name as continent_name', 'continent_names.grammatical_number as continent_grammatical_number')
-                ->get();
-        }
+        $familyName = $familyLanguoid->nameText();
+        $members = $familyLanguoid->descendants();
+        $memberIds = $creoles
+            ? $members->where('nodes.kind', NodeKind::Creole)->pluck('nodes.id')
+            : $members->outsideCreoles()->pluck('nodes.id');
 
-        $continents = $territories->map(fn ($territory) => ['slug' => $territory->continent_slug, 'name' => $territory->continent_name, 'grammaticalNumber' => $territory->continent_grammatical_number])->groupBy('slug')->map(fn ($group) => ['count' => $group->count(), ...$group->first()])->sortBy('slug')->values();
-        $regions = $territories->map(fn ($territory) => ['slug' => $territory->region_slug, 'name' => $territory->region_name, 'grammaticalNumber' => $territory->region_grammatical_number])->unique()->sortBy('slug')->values();
-        $countries = $territories->map(fn ($territory) => ['slug' => $territory->state_slug, 'name' => $territory->state_name, 'grammaticalNumber' => $territory->state_grammatical_number])->unique()->sortBy('slug')->values();
+        $polities = $this->politiesSpeaking($memberIds);
+
+        $continents = $polities->map(fn ($polity) => ['slug' => $polity->continent_slug, 'name' => $polity->continent_name, 'grammaticalNumber' => $polity->continent_grammatical_number])->groupBy('slug')->map(fn ($group) => ['count' => $group->count(), ...$group->first()])->sortBy('slug')->values();
+        $regions = $polities->map(fn ($polity) => ['slug' => $polity->region_slug, 'name' => $polity->region_name, 'grammaticalNumber' => $polity->region_grammatical_number])->unique()->sortBy('slug')->values();
+        $countries = $polities->map(fn ($polity) => ['slug' => $polity->polity_slug, 'name' => $polity->polity_name, 'grammaticalNumber' => $polity->polity_grammatical_number])->unique()->sortBy('slug')->values();
 
         $narrative = '';
         $title = 'Languages of';
-        if ($languoidType == LanguoidType::Creole) {
+        if ($creoles) {
             $title = 'Creole languages influenced by';
         }
 
         if ($countries->count() > 0) {
             if ($countries->count() == 1) {
                 $title = 'official language of';
-                if ($languoidType == LanguoidType::Creole) {
+                if ($creoles) {
                     $title = 'creole language influenced by';
                 }
 
-                $narrative = "{$territories->first()->languoid_name} is the only $title the {$familyLanguoid->name} family.";
+                $narrative = "{$polities->first()->languoid_name} is the only $title the {$familyName} family.";
             } elseif ($countries->count() <= 10) {
-                $countryLinks = $countries->map(fn ($country) => $this->getTerritoryLink($country, 'country'))->toArray();
-                $narrative = "$title the {$familyLanguoid->name} family can be found in {$this->formatList($countryLinks)}.";
+                $countryLinks = $countries->map(fn ($country) => $this->narrativeLink($country, 'country'))->toArray();
+                $narrative = "$title the {$familyName} family can be found in {$this->formatList($countryLinks)}.";
             } else {
-                $mainContinents = $continents->filter(fn ($continent) => 1. * $continent['count'] / $territoryCountPerContinent[$continent['slug']] ?? 0 > .2);
+                $mainContinents = $continents->filter(fn ($continent) => 1. * $continent['count'] / $polityCountPerContinent[$continent['slug']] ?? 0 > .2);
                 if ($mainContinents->count() < $continents->count()) {
-                    $mainContinentLinks = $mainContinents->map(fn ($continent) => $this->getTerritoryLink($continent, 'continent'))->toArray();
-                    $narrative = "$title the {$familyLanguoid->name} family are concentrated mainly in {$this->formatList($mainContinentLinks)}";
+                    $mainContinentLinks = $mainContinents->map(fn ($continent) => $this->narrativeLink($continent, 'continent'))->toArray();
+                    $narrative = "$title the {$familyName} family are concentrated mainly in {$this->formatList($mainContinentLinks)}";
                 } elseif ($continents->count() == 1) {
-                    $continentLinks = $continents->map(fn ($continent) => $this->getTerritoryLink($continent, 'continent'))->toArray();
-                    $narrative = "$title the {$familyLanguoid->name} family can be found only in {$this->formatList($continentLinks)}";
+                    $continentLinks = $continents->map(fn ($continent) => $this->narrativeLink($continent, 'continent'))->toArray();
+                    $narrative = "$title the {$familyName} family can be found only in {$this->formatList($continentLinks)}";
                 } else {
-                    $continentLinks = $continents->map(fn ($continent) => $this->getTerritoryLink($continent, 'continent'))->toArray();
-                    $narrative = "$title the {$familyLanguoid->name} family can be found in {$this->formatList($continentLinks)}";
+                    $continentLinks = $continents->map(fn ($continent) => $this->narrativeLink($continent, 'continent'))->toArray();
+                    $narrative = "$title the {$familyName} family can be found in {$this->formatList($continentLinks)}";
                 }
 
                 if ($regions->count() <= 5) {
                     $regionText = $regions->count() == 1 ? 'region' : 'regions';
-                    $narrative .= ", in the $regionText {$this->formatList($regions->map(fn ($region) => $this->getTerritoryLink($region, 'region'))->toArray())}.";
+                    $narrative .= ", in the $regionText {$this->formatList($regions->map(fn ($region) => $this->narrativeLink($region, 'region'))->toArray())}.";
                 } else {
                     $narrative .= '.';
                 }
@@ -446,9 +447,57 @@ class ImportLanguoids extends Command
         return $narrative;
     }
 
-    private function getTerritoryLink($territory, $territoryType): string
+    /** Joins as `$as` the default short name of the `$type` whose id is in `$idColumn`. */
+    /**
+     * Folds a staged language without any Glottolog code into the group of
+     * the same name. Such a row names no language: a polity listed as
+     * speaking "Slavic" speaks lects of that group, not a language called
+     * Slavic. A language with a code stays a node of its own beside the group.
+     */
+    private function mergeCodelessLanguagesIntoGroups(): void
     {
-        return "[{$this->conjugate($territory['grammaticalNumber'], '', 'the ', 'the ')}{$territory['name']}]($territoryType:{$territory['slug']})";
+        foreach ($this->languoids->all() as $key => $language) {
+            if (! str_starts_with($key, NodeLevel::Language->value.':')) {
+                continue;
+            }
+            $group = $this->languoids->get($this->stagingKey(NodeLevel::Group, $language->name));
+            if (! $group || $language->sources()->contains(fn (MultiLanguoidSource $source) => (bool) $source->glottologCode)) {
+                continue;
+            }
+
+            foreach ($language->sources() as $sourceKey => $source) {
+                $target = $group->sources()->get($sourceKey);
+                if (! $target) {
+                    $group->sources()[$sourceKey] = $source;
+                } else {
+                    $this->mergeMultilanguoidSources($language, $target, $source);
+                }
+                foreach ($source->children() as $child) {
+                    $child->parents()->transform(fn ($parent) => $parent === $language ? $group : $parent);
+                }
+            }
+
+            foreach ($language->parents() as $parent) {
+                foreach ($parent->sources() as $parentSource) {
+                    $children = $parentSource->children();
+                    foreach ($children->keys() as $childKey) {
+                        if ($children[$childKey] !== $language) {
+                            continue;
+                        }
+                        if ($children->contains(fn ($child) => $child === $group)) {
+                            $children->forget($childKey);
+                        } else {
+                            $children[$childKey] = $group;
+                        }
+                    }
+                }
+                if (! $group->parents()->contains(fn ($groupParent) => $groupParent === $parent)) {
+                    $group->parents()->push($parent);
+                }
+            }
+
+            $this->languoids->forget($key);
+        }
     }
 
     private function mergeMultilanguoidSources(MultiLanguoid $languoid, MultiLanguoidSource $source, MultiLanguoidSource|Collection $otherSources): void
@@ -460,8 +509,8 @@ class ImportLanguoids extends Command
         }
 
         foreach ($otherSources as $otherSource) {
-            foreach ($otherSource->cultures() as $culture) {
-                $source->cultures()->push($culture);
+            foreach ($otherSource->polities() as $polity) {
+                $source->polities()->push($polity);
             }
 
             foreach ($otherSource->children() as $childLanguoid) {
@@ -472,117 +521,55 @@ class ImportLanguoids extends Command
         }
     }
 
-    private function normalizeCultureName(string $value): string
+    private function narrativeLink($polity, $type): string
     {
-        $value = Str::before($value, ' (');
-        if (Str::startsWith($value, ['the ', 'The '])) {
-            $value = Str::substr($value, 4);
-        }
-
-        return $value;
+        return "[{$this->conjugate($polity['grammaticalNumber'], '', 'the ', 'the ')}{$polity['name']}]($type:{$polity['slug']})";
     }
 
-    private function populateFamilyAndGenusRelationships(): void
+    /**
+     * One row per atomic polity speaking one of `$languoidIds`, with its
+     * region and continent and their names. A member lies in its union's
+     * region.
+     *
+     * @param  Collection<int, int>  $languoidIds
+     */
+    private function politiesSpeaking(Collection $languoidIds): Collection
     {
-        // For each languoid determine unique family (root ancestor with no parents) and genus (the ancestor one level below the family)
-        foreach (Languoid::all() as $languoid) {
-            // default to nulls
-            $familyId = null;
-            $genusId = null;
+        $query = DB::table('assignments')
+            ->join('polities', 'polities.id', '=', 'assignments.polity_id')
+            ->leftJoin('polities as parents', 'parents.id', '=', 'polities.parent_id')
+            ->join('regions', 'regions.id', '=', DB::raw('coalesce(polities.region_id, parents.region_id)'))
+            ->join('continents', 'continents.id', '=', 'regions.continent_id');
+        $this->joinName($query, 'languoid_names', 'node', 'assignments.node_id');
+        $this->joinName($query, 'polity_names', 'polity', 'polities.id');
+        $this->joinName($query, 'region_names', 'region', 'regions.id');
+        $this->joinName($query, 'continent_names', 'continent', 'continents.id');
 
-            // if the languoid has no parents it's a family itself
-            if ($languoid->parents()->count() == 0) {
-                $languoid->family_languoid_id = null;
-                $languoid->genus_languoid_id = null;
-                $languoid->save();
-
-                continue;
-            }
-
-            $current = $languoid;
-            $path = [];
-            $ambiguous = false;
-
-            while (true) {
-                $parents = $current->parents()->get();
-                if ($parents->count() != 1) {
-                    $ambiguous = true;
-                    break;
-                }
-
-                $parent = $parents->first();
-                $path[] = $parent;
-
-                if ($parent->parents()->count() == 0) {
-                    // found unique family root
-                    break;
-                }
-
-                $current = $parent;
-            }
-
-            if ($ambiguous) {
-                // leave family/genus null for ambiguous cases (creoles or multiple parentage)
-                if ($languoid->family_languoid_id || $languoid->genus_languoid_id) {
-                    $languoid->family_languoid_id = null;
-                    $languoid->genus_languoid_id = null;
-                    $languoid->save();
-                }
-
-                continue;
-            }
-
-            if (empty($path)) {
-                continue;
-            }
-
-            $family = end($path);
-            if ($family->parents()->count() != 0) {
-                // did not reach top-level family
-                continue;
-            }
-
-            $familyId = $family->id;
-            if (count($path) >= 2) {
-                $genus = $path[count($path) - 2];
-                $genusId = $genus->id;
-            }
-
-            $languoid->family_languoid_id = $familyId;
-            $languoid->genus_languoid_id = $genusId;
-            $languoid->save();
-        }
+        return $query
+            ->where('assignments.dimension', Dimension::Languages->value)
+            ->whereIn('assignments.node_id', $languoidIds)
+            ->whereNotIn('polities.kind', array_map(fn (PolityKind $kind) => $kind->value, array_filter(PolityKind::cases(), fn (PolityKind $kind) => $kind->isFederal())))
+            ->orderBy('assignments.id')
+            ->select('languoid_names.text as languoid_name',
+                'polities.slug as polity_slug', 'polity_names.text as polity_name', 'polity_names.grammatical_number as polity_grammatical_number',
+                'regions.slug as region_slug', 'region_names.text as region_name', 'region_names.grammatical_number as region_grammatical_number',
+                'continents.slug as continent_slug', 'continent_names.text as continent_name', 'continent_names.grammatical_number as continent_grammatical_number')
+            ->get();
     }
 
     private function populateLanguoidFamilyNarratives(): void
     {
-        /*$languoids = DB::table('languoids')
-            ->leftJoin('languoid_representations', 'languoids.id', '=', 'languoid_representations.languoid_id')
-            ->leftJoin('languoid_sources', 'languoids.id', '=', 'languoid_sources.languoid_id')
-            ->select('languoids.id', 'languoids.slug', 'languoids.name', 'languoid_sources.iso_code', 'languoid_representations.color')
-            ->get()
-            ->keyBy('id');*/
-        //$languoids = Languoid::with('representation')->get();
-        //$relations = DB::table('languoids_languoids')->get();
+        // Polities placing themselves, which are the ones the geoscheme counts.
+        $polityCountPerContinent = DB::table('polities')
+            ->join('regions', 'regions.id', '=', 'polities.region_id')
+            ->join('continents', 'continents.id', '=', 'regions.continent_id')
+            ->groupBy('continents.slug')
+            ->selectRaw('continents.slug, count(*) as polity_count')
+            ->pluck('polity_count', 'slug');
 
-        //$parentIds = $relations->groupBy('child_languoid_id')->map(fn ($group) => $group->pluck('parent_languoid_id'));
-        //$childIds = $relations->groupBy('parent_languoid_id')->map(fn ($group) => $group->pluck('child_languoid_id'));
-
-        $territoryCountPerContinent = Region::with('continent', 'countries', 'dependencies')->get()
-            ->map(fn ($region) => ['slug' => $region->continent->slug, 'territoryCount' => $region->countries->count() + $region->dependencies->count()])
-            ->groupBy('slug')
-            ->map(fn ($continentGroup) => $continentGroup->sum('territoryCount'));
-
-        foreach (Languoid::with('representation')->where('type', '=', 'family')->get() as $familyLanguoid) {
-            //$nonCreoleLanguoids = $languoids->filter(fn ($languoid) => $languoid->family_languoid_id == $familyLanguoid->id);
-            //$this->warn($nonCreoleLanguoids->count());
-            //$creoleLanguoidIds = $nonCreoleLanguoids->flatMap(fn ($nonCreoleLanguoid) => $childIds->get($nonCreoleLanguoid->id) ?? []);
-            //$creoleLanguoids = $languoids->filter(fn ($languoid) => $creoleLanguoidIds->contains($languoid->id));
-            //$this->warn($familyLanguoid->name);
-
-            $narrative = trim($this->getNarrative(LanguoidType::Lect, $familyLanguoid, $territoryCountPerContinent).' '.$this->getNarrative(LanguoidType::Creole, $familyLanguoid, $territoryCountPerContinent));
-            //$this->warn($narrative);
-            $familyLanguoid->representation()->update(['narrative' => $narrative]);
+        foreach (Languoid::with('names')->where('kind', NodeKind::Family)->get() as $familyLanguoid) {
+            $narrative = trim($this->getNarrative(false, $familyLanguoid, $polityCountPerContinent).' '.$this->getNarrative(true, $familyLanguoid, $polityCountPerContinent));
+            $familyLanguoid->style()->updateOrCreate([], ['narrative' => $narrative]);
         }
     }
 
@@ -591,19 +578,19 @@ class ImportLanguoids extends Command
         $creoleSheet = $spreadsheet->getSheetByName($sheetName);
         $maxRowIndex = $creoleSheet->getHighestRow();
         for ($rowIndex = 3; $rowIndex <= $maxRowIndex; $rowIndex++) {
-            $creoleName = trim($creoleSheet->getCell([1, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
-            $name = trim($creoleSheet->getCell([3, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
+            $creoleName = NameNormalizer::trim($creoleSheet->getCell([1, $rowIndex])->getValue());
+            $name = NameNormalizer::trim($creoleSheet->getCell([3, $rowIndex])->getValue());
             if ($creoleName && $name) {
                 $creoleLanguoid = $this->addOrUpdateMultiLanguoid($creoleName, LanguoidType::Creole);
                 $this->addOrUpdateMultiLanguoid(
                     $this->getAncestorNames($creoleSheet, 4, 16, $rowIndex)->prepend($name),
                     LanguoidType::Lect,
                     [
-                        'name' => trim($creoleSheet->getCell([17, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                        'notes' => trim($creoleSheet->getCell([21, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                        'status' => $this->readStatus(trim($creoleSheet->getCell([20, $rowIndex])->getValue(), " \n\r\t\v\x00 ")),
-                        'glottologCode' => trim($creoleSheet->getCell([19, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                        'isoCode' => trim($creoleSheet->getCell([18, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
+                        'name' => NameNormalizer::trim($creoleSheet->getCell([17, $rowIndex])->getValue()),
+                        'notes' => NameNormalizer::trim($creoleSheet->getCell([21, $rowIndex])->getValue()),
+                        'status' => $this->readStatus(NameNormalizer::trim($creoleSheet->getCell([20, $rowIndex])->getValue())),
+                        'glottologCode' => NameNormalizer::trim($creoleSheet->getCell([19, $rowIndex])->getValue()),
+                        'isoCode' => NameNormalizer::trim($creoleSheet->getCell([18, $rowIndex])->getValue()),
                         'children' => [$creoleLanguoid],
                     ]
                 );
@@ -613,18 +600,15 @@ class ImportLanguoids extends Command
 
     private function readDialectLanguoids(string $fileName)
     {
-        $reader = new Xlsx();
-        $spreadsheet = $reader->load($fileName);
-
-        $dialectSheet = $spreadsheet->getSheet(0);
+        $dialectSheet = (new Xlsx())->load($fileName)->getSheet(0);
         $maxRowIndex = $dialectSheet->getHighestRow();
         for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {
-            $dialectLanguoid = new MultiLanguoid(['name' => trim($dialectSheet->getCell([3, $rowIndex])->getValue(), " \n\r\t\v\x00 ")]);
+            $dialectLanguoid = new MultiLanguoid(['name' => NameNormalizer::trim($dialectSheet->getCell([3, $rowIndex])->getValue())]);
             $dialectLanguoidSourceValues = [
-                'name' => trim($dialectSheet->getCell([5, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                'notes' => trim($dialectSheet->getCell([8, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                'glottologCode' => trim($dialectSheet->getCell([7, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                'isoCode' => trim($dialectSheet->getCell([6, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
+                'name' => NameNormalizer::trim($dialectSheet->getCell([5, $rowIndex])->getValue()),
+                'notes' => NameNormalizer::trim($dialectSheet->getCell([8, $rowIndex])->getValue()),
+                'glottologCode' => NameNormalizer::trim($dialectSheet->getCell([7, $rowIndex])->getValue()),
+                'isoCode' => NameNormalizer::trim($dialectSheet->getCell([6, $rowIndex])->getValue()),
             ];
             $key = $this->getMultilanguoidSourceKey($dialectLanguoidSourceValues);
             $dialectLanguoid->sources()[$key] = new MultiLanguoidSource($dialectLanguoidSourceValues);
@@ -632,43 +616,47 @@ class ImportLanguoids extends Command
         }
     }
 
+    /** Family colours, as hex. */
     private function readFamilyLanguoids(Spreadsheet $spreadsheet): void
     {
         $familySheet = $spreadsheet->getSheetByName('Ecoglossica');
         $maxRowIndex = $familySheet->getHighestRow();
         for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {
-            $familyName = trim($familySheet->getCell([1, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
-            $color = trim($familySheet->getCell([3, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
-            Languoid::where('name', $familyName)->first()?->representation()->create(['color' => hexdec($color)]);
+            $familyName = NameNormalizer::trim($familySheet->getCell([1, $rowIndex])->getValue());
+            $color = Str::lower(ltrim(NameNormalizer::trim($familySheet->getCell([3, $rowIndex])->getValue()), '#'));
+            $this->languoids->get($this->stagingKey(NodeLevel::Group, $familyName))?->languoid
+                ?->style()->create(['color' => str_pad($color, 6, '0', STR_PAD_LEFT)]);
         }
     }
 
     private function readLanguoids(Spreadsheet $spreadsheet)
     {
+        $speakingPolities = [];
+
         $languoidSheet = $spreadsheet->getSheetByName('Gaia Polyglotta');
         $maxRowIndex = $languoidSheet->getHighestRow();
         for ($rowIndex = 4; $rowIndex <= $maxRowIndex; $rowIndex++) {
-            $name = trim($languoidSheet->getCell([5, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
+            $name = NameNormalizer::trim($languoidSheet->getCell([5, $rowIndex])->getValue());
             if ($name && $name != 'N/A') {
-                $cultureName = $this->normalizeCultureName($languoidSheet->getCell([9, $rowIndex])->getValue());
-                $territoryName = null;
+                $cultureName = NameNormalizer::culture($languoidSheet->getCell([9, $rowIndex])->getValue());
+                $polity = null;
                 if ($cultureName != 'N/A') {
-                    $territoryName = TerritoryName::where('name', $cultureName)->whereIn('territory_type', ['unitary_state', 'federal_state', 'federated_state', 'dependency'])->first();
-                    if ($territoryName && $this->languoids->contains(fn ($multiLanguoid) => $multiLanguoid->sources()->contains(fn ($multiLanguoidSource) => $multiLanguoidSource->cultures()->contains(fn ($culture) => $culture->state->name->name === $territoryName->name)))) {
-                        $this->warn("Languoid for territory $territoryName->name already exists");
+                    $polity = $this->directory->find($cultureName);
+                    if ($polity && isset($speakingPolities[$polity->id])) {
+                        $this->warn("Languoid for polity {$polity->nameText()} already exists");
 
                         continue;
                     }
 
-                    if (! $territoryName) {
+                    if (! $polity) {
                         $this->warn("Could not find a state or dependency named $cultureName");
                     }
                 }
 
-                $familyName = trim($languoidSheet->getCell([18, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
+                $familyName = NameNormalizer::trim($languoidSheet->getCell([18, $rowIndex])->getValue());
                 $isCreole = $familyName == 'Argot' || $familyName == 'Creole';
 
-                $isoCode = trim($languoidSheet->getCell([32, $rowIndex])->getValue(), " \n\r\t\v\x00 ");
+                $isoCode = NameNormalizer::trim($languoidSheet->getCell([32, $rowIndex])->getValue());
                 if ($isoCode == 'xzz' || $isoCode == 'zxx') {
                     $isoCode = null;
                 }
@@ -677,15 +665,18 @@ class ImportLanguoids extends Command
                     $isCreole ? $name : $this->getAncestorNames($languoidSheet, 18, 30, $rowIndex)->prepend($name),
                     $isCreole ? LanguoidType::Creole : LanguoidType::Lect,
                     [
-                        'name' => trim($languoidSheet->getCell([31, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                        'notes' => trim($languoidSheet->getCell([35, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
-                        'status' => $this->readStatus(trim($languoidSheet->getCell([34, $rowIndex])->getValue(), " \n\r\t\v\x00 ")),
-                        'glottologCode' => trim($languoidSheet->getCell([33, $rowIndex])->getValue(), " \n\r\t\v\x00 "),
+                        'name' => NameNormalizer::trim($languoidSheet->getCell([31, $rowIndex])->getValue()),
+                        'notes' => NameNormalizer::trim($languoidSheet->getCell([35, $rowIndex])->getValue()),
+                        'status' => $this->readStatus(NameNormalizer::trim($languoidSheet->getCell([34, $rowIndex])->getValue())),
+                        'glottologCode' => NameNormalizer::trim($languoidSheet->getCell([33, $rowIndex])->getValue()),
                         'isoCode' => $isoCode,
                         'children' => [],
-                        'cultures' => $territoryName ? [$territoryName->territory->culture] : [],
+                        'polities' => $polity ? [$polity] : [],
                     ]
                 );
+                if ($polity) {
+                    $speakingPolities[$polity->id] = true;
+                }
             }
         }
     }
@@ -703,27 +694,52 @@ class ImportLanguoids extends Command
         };
     }
 
-    private function resetTable($model)
+    /**
+     * The node's slug: its name's, unless a node of the other level already
+     * has it. A group sharing its name with a language then gets `-group`
+     * appended, whichever of the two comes first.
+     */
+    private function slugFor(string $name, NodeLevel $level): string
     {
-        $model::query()->delete();
-        $tableName = with(new $model)->getTable();
-        DB::statement("ALTER TABLE $tableName AUTO_INCREMENT = 1;");
-    }
-
-    private function writeLanguoid(MultiLanguoid $languoid, int $depth)
-    {
-        $this->info(Str::repeat(' ', $depth * 2).$languoid->name);
-        foreach ($languoid->sources() as $languoidSource) {
-            foreach ($languoidSource->children() as $childLanguoid) {
-                $this->writeLanguoid($childLanguoid, $depth + 1);
-            }
+        $slug = Str::slug($name);
+        $existing = $this->nodesBySlug[$slug] ?? null;
+        if (! $existing) {
+            return $slug;
         }
+
+        if ($existing->level === $level) {
+            throw new \RuntimeException("Two {$level->value} languoids would both have the slug '$slug'; the second is named '$name'.");
+        }
+
+        $this->warn("The group $name shares its name with a language; its slug is $slug-group");
+        if ($level === NodeLevel::Group) {
+            return "$slug-group";
+        }
+
+        $existing->update(['slug' => "$slug-group"]);
+        unset($this->nodesBySlug[$slug]);
+        $this->nodesBySlug[$existing->slug] = $existing;
+
+        return $slug;
     }
 
-    private function writeLanguoids()
+    private function stagingKey(NodeLevel $level, string $name): string
     {
-        foreach ($this->languoids->where(fn ($languoid) => $languoid->parents()->count() == 0) as $languoid) {
-            $this->writeLanguoid($languoid, 0);
+        return "{$level->value}:$name";
+    }
+
+    /**
+     * Warns about languages without a parent. Altera has none by design; one
+     * that turns up is coloured as a group of its own.
+     */
+    private function warnAboutIsolates(): void
+    {
+        $isolates = Languoid::with('names')
+            ->where('level', NodeLevel::Language)
+            ->whereDoesntHave('parents')
+            ->get();
+        foreach ($isolates as $isolate) {
+            $this->warn("Language {$isolate->nameText()} has no parent and is coloured as its own group");
         }
     }
 }

@@ -2,12 +2,12 @@
  * Index builders for the map's reference data.
  *
  * Each returns a fresh Map, so callers are expected to memoise them against
- * the props they were built from. `territories` may be null while the GeoJSON
- * is still loading; the territory lookups then come back empty.
+ * the props they were built from. `features` may be null while the GeoJSON
+ * is still loading; the feature lookups then come back empty.
  */
 
-export function buildCulturesById(cultures) {
-    return new Map(cultures.map(culture => [culture.id, culture]));
+export function buildPolitiesById(polities) {
+    return new Map(polities.map(polity => [polity.id, polity]));
 }
 
 export function buildGroupsById(groups) {
@@ -19,22 +19,22 @@ export function buildGroupIdsBySubGroupId(groups) {
     return new Map(groups.flatMap(group => group.subGroups.map(subGroup => [subGroup.id, group.id])));
 }
 
-export function buildTerritoriesById(territories) {
-    return new Map(territories?.map(territory => [territory.properties.id, territory]));
+export function buildFeaturesById(features) {
+    return new Map(features?.map(feature => [feature.properties.id, feature]));
 }
 
-export function buildTerritoriesBySlug(territories) {
-    return new Map(territories?.map(territory => [territory.properties.slug, territory]));
+export function buildFeaturesBySlug(features) {
+    return new Map(features?.map(feature => [feature.properties.slug, feature]));
 }
 
-/** Territories as `{name, slug}`, sorted by name, for the lookup dropdown. */
-export function buildCountryList(territories) {
-    if (!territories) return [];
+/** The drawn polities as `{name, slug}`, sorted by name, for the lookup dropdown. */
+export function buildPolityList(features) {
+    if (!features) return [];
 
-    return territories
-        .map(territory => ({
-            name: territory.properties.name,
-            slug: territory.properties.slug
+    return features
+        .map(feature => ({
+            name: feature.properties.name,
+            slug: feature.properties.slug
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
 }
