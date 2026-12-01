@@ -14,11 +14,15 @@ use RuntimeException;
  * Writes what the globe serves to a directory, so two builds of the site can be
  * compared payload by payload.
  *
- * The output is named after URLs, not after models: `map.<aspect>.json` is the
- * `map` prop of /explore/globe/with/<aspect>, `detail.<slug>.json` is the
- * detail prop of /explore/country/<slug>, and `geojson.<resolution>.json` is a
- * copy of the client-side geometry. A build that renames the detail prop or the
- * GeoJSON files says so through the options, and the files keep their names.
+ * The output is named after URLs, not after models: `map.<dimension>.json` is
+ * the `map` prop of /explore/globe/with/<dimension>, `detail.<slug>.json` is
+ * the detail prop of /explore/country/<slug>, and `geojson.<resolution>.json`
+ * is a copy of the client-side geometry. A build that names the detail prop or
+ * the GeoJSON files differently says so through the options, and the files
+ * keep their names.
+ *
+ * The defaults fit the current build. For a build from before the polity
+ * rename, pass `--dimensions=countries,… --prop=country --geojson=territories.d3`.
  */
 class SnapshotMap extends Command
 {
@@ -26,9 +30,9 @@ class SnapshotMap extends Command
 
     protected $signature = 'snapshot:map
         {dir : Directory to write the snapshot to; created if missing}
-        {--aspects=countries,languages,regions,religions,scripts : Aspects to capture; "countries" is the default view}
-        {--prop=country : Name of the Inertia prop holding a detail page\'s payload}
-        {--geojson=territories.d3 : Basename of the GeoJSON files in storage/app/public/geojson}
+        {--dimensions=federations,languages,regions,religions,scripts : Dimensions to capture; "federations", formerly "countries", is the default view}
+        {--prop=polity : Name of the Inertia prop holding a detail page\'s payload}
+        {--geojson=polities.d3 : Basename of the GeoJSON files in storage/app/public/geojson}
         {--limit= : Capture only this many detail pages, for a quick check}';
 
     private ?string $version = null;
@@ -46,11 +50,12 @@ class SnapshotMap extends Command
             throw new RuntimeException("No {$geojsonBase}.low.geojson to read the slugs from.");
         }
 
-        foreach (explode(',', $this->option('aspects')) as $aspect) {
-            $url = $aspect === 'countries' ? '/explore/globe' : "/explore/globe/with/{$aspect}";
+        foreach (explode(',', $this->option('dimensions')) as $dimension) {
+            $isDefaultView = in_array($dimension, ['federations', 'countries'], true);
+            $url = $isDefaultView ? '/explore/globe' : "/explore/globe/with/{$dimension}";
             $props = $this->visit($kernel, $url, ['map']);
-            $this->write("{$dir}/map.{$aspect}.json", $props['map']);
-            $this->line("map.{$aspect}.json");
+            $this->write("{$dir}/map.{$dimension}.json", $props['map']);
+            $this->line("map.{$dimension}.json");
         }
 
         $slugs = $this->drawnSlugs($geojsonBase);

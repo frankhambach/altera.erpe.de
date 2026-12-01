@@ -5,7 +5,7 @@ import {
     cycleDuration
 } from '@/lib/map/styles/keyframes';
 import {
-    DEFAULT_TERRITORY_COLOR,
+    DEFAULT_POLITY_COLOR,
     GROUP_TINT,
     SUB_GROUP_TINT,
     tint
@@ -15,9 +15,9 @@ import {
 const STRIPE_WIDTH = 6;
 
 /**
- * Patterns and rules for territories that belong to more than one group.
+ * Patterns and rules for polities that belong to more than one group.
  *
- * A territory with several groups cannot take one flat fill, so it is painted
+ * A polity with several groups cannot take one flat fill, so it is painted
  * with a diagonal stripe pattern instead. Each group independently sits in one
  * of three highlight states (idle, family hovered, subgroup hovered), so every
  * combination of those states needs its own pattern and its own rule: the
@@ -55,7 +55,7 @@ export function buildMultiGroupStyles({multiGroups, groups, subGroupToFamily}) {
                 {
                     selector: '',
                     patternName: 'd',
-                    color: DEFAULT_TERRITORY_COLOR
+                    color: DEFAULT_POLITY_COLOR
                 },
                 {
                     selector: `.active-g${groupId}`,
@@ -96,14 +96,14 @@ export function buildMultiGroupStyles({multiGroups, groups, subGroupToFamily}) {
             }
         });
 
-        // Full-colour pattern, used for the territory directly under the pointer
+        // Full-colour pattern, used for the polity directly under the pointer
         // and as the palette the tooltip animates through.
         const key = groupIds.map(groupId => `t${groupId}`).join('-');
         if (!key || patterns.has(key)) return;
 
         const colors = groupIds.map(groupId => groupsById.get(groupId)?.color
             ? `#${groupsById.get(groupId).color}`
-            : DEFAULT_TERRITORY_COLOR);
+            : DEFAULT_POLITY_COLOR);
 
         patterns.set(key, {
             key,
@@ -119,13 +119,13 @@ export function buildMultiGroupStyles({multiGroups, groups, subGroupToFamily}) {
         const duration = cycleDuration(colors.length);
         const suffix = groupIds.join('-');
 
-        const territoryNameKeyframes = `kftn${suffix}`;
-        styleLines.push(createKeyframes(territoryNameKeyframes, colors));
-        styleLines.push(`.tooltip${groupSelector} .state-name .territory-name { animation: ${territoryNameKeyframes} ${duration}s infinite; }`);
+        const polityNameKeyframes = `kftn${suffix}`;
+        styleLines.push(createKeyframes(polityNameKeyframes, colors));
+        styleLines.push(`.tooltip${groupSelector} .polity-names .polity-name { animation: ${polityNameKeyframes} ${duration}s infinite; }`);
 
-        const countryNameKeyframes = `kfcn${suffix}`;
-        styleLines.push(createKeyframes(countryNameKeyframes, colors, '7F'));
-        styleLines.push(`.tooltip${groupSelector} .state-name .country-name { animation: ${countryNameKeyframes} ${duration}s infinite; }`);
+        const parentNameKeyframes = `kfcn${suffix}`;
+        styleLines.push(createKeyframes(parentNameKeyframes, colors, '7F'));
+        styleLines.push(`.tooltip${groupSelector} .polity-names .parent-name { animation: ${parentNameKeyframes} ${duration}s infinite; }`);
 
         const arrowKeyframes = `kfa${suffix}`;
         styleLines.push(createBorderKeyframes(arrowKeyframes, colors, 'border-bottom-color'));

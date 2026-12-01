@@ -10,14 +10,14 @@ function overlaps(a, b) {
 }
 
 /**
- * Territory names, placed so they do not collide.
+ * Polity names, placed so they do not collide.
  *
  * Every label is laid out again on each frame, because rotating the globe
- * changes which are visible, where they sit and how large their territory
+ * changes which are visible, where they sit and how large their polity
  * appears. Placement is greedy in the order the data was given: the first
  * label to claim a patch of screen keeps it, and later ones that would overlap
  * are hidden rather than moved. Callers therefore sort the data by importance
- * before handing it over — the selected country first, then by area.
+ * before handing it over — the selected polity first, then by area.
  */
 export function createLabelLayer(parentSelection) {
     const layer = parentSelection.append('g').attr('class', 'labels');
@@ -36,7 +36,7 @@ export function createLabelLayer(parentSelection) {
         render({projection, path, boundsById, isVisible, width, height, scale, maxScale}) {
             const placed = [];
 
-            // Below this on-screen area a territory is too small to label. The
+            // Below this on-screen area a polity is too small to label. The
             // threshold relaxes as the globe is zoomed in, so detail appears
             // gradually rather than all at once.
             const cutoffArea = Math.min(height, width);

@@ -4,9 +4,9 @@ import LanguageSourcesSection from "@/Components/LanguageSourcesSection";
 import ScriptSourcesSection from "@/Components/ScriptSourcesSection";
 import {Link} from "@inertiajs/inertia-react";
 
-export default function Almanach({ country, selectCountry, getCountryUrl }) {
+export default function Almanach({ polity, selectPolity, getPolityUrl }) {
 
-    const geoscheme = country.geoscheme;
+    const geoscheme = polity.geoscheme;
 
     function conjugate(grammaticalNumber, none, singular, plural){
         switch (grammaticalNumber){
@@ -59,7 +59,7 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
         return `${conjugate(name.grammaticalNumber, "", "the ", "the ")}${name.name}`;
     }
 
-    function polityText(polity) {
+    function polityText() {
         const density = polity.population && polity.area ? polity.population / polity.area : null;
         const qualifier = sizeDensityQualifier(polity.area, density);
         switch (polity.kind) {
@@ -80,12 +80,12 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
         return '';
     }
 
-    function countryLink(languoidCountry) {
-        if (languoidCountry.slug == country.slug) {
-            return languoidCountry.name.name;
+    function polityLink(languoidPolity) {
+        if (languoidPolity.slug == polity.slug) {
+            return languoidPolity.name.name;
         }
 
-        return <a onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectCountry(languoidCountry.slug); }} href={getCountryUrl(languoidCountry.slug)} key={languoidCountry.id}>{languoidCountry.name.name}</a>;
+        return <a onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectPolity(languoidPolity.slug); }} href={getPolityUrl(languoidPolity.slug)} key={languoidPolity.id}>{languoidPolity.name.name}</a>;
     }
 
     function languageDistributionNarrative(languoid, distribution, title) {
@@ -98,26 +98,26 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
             } else if (distribution.countries.length == 1) {
                 return <span>{languoid.name} is the only official language of the {languoid.family.name} family.</span>
             } else if (languoid.family.distribution.countries.length <= 5) {
-                return <span>{title} of the {languoid.family.name} family can be found in {formatList(distribution.countries.map((languoidCountry) => countryLink(languoidCountry)))}.</span>
+                return <span>{title} of the {languoid.family.name} family can be found in {formatList(distribution.countries.map((languoidPolity) => polityLink(languoidPolity)))}.</span>
             } else {
                 return <span>{title} of the {languoid.family.name} family can be found {distribution.continents.length == 1 ? 'only' : null} in {formatList(distribution.continents.map((continent) => continent.name.name))}.</span>
             }
         }
     }
 
-    function languageNarrative(languoid, state, introduction = ' the official language of ') {
+    function languageNarrative(languoid, introduction = ' the official language of ') {
         if (languoid) {
             return (
                 <>
                     <p><span>The <strong>{languoid.name}</strong> language{languoid.type == 'dialect' ? (', a dialect of ' + languoid.parent.name) + ',' : null} is
                         {introduction}
-                        {conjugate(state?.name.grammaticalNumber, "", "the ", "the ")}{state?.name.name}. </span>
+                        {conjugate(polity.name.grammaticalNumber, "", "the ", "the ")}{polity.name.name}. </span>
                         {languoid.type == 'creole' ?
                             <span>{languoid.name} is a Creole language influenced by {formatList(languoid.parents.map((parent) => languageName(parent)))}.</span> :
                             <span>{languoid.name} is {languoid.family?.name.startsWith(['A', 'E', 'I', 'O', 'U']) ? 'an' : 'a'} {languoid?.family?.name} language{languoid.genus? <>, belonging to the {languoid?.genus?.name} genus</> : null}. </span>}
-                        {languoid.family?.narrative ? formatNarrative(languoid.family.narrative, state) : null}
+                        {languoid.family?.narrative ? formatNarrative(languoid.family.narrative) : null}
                     </p>
-                    {languoid.parents ? <ul>{languoid.parents.map(parentLanguoid => <li key={parentLanguoid.id}>{languageNarrative(parentLanguoid, state, ` a contributing language of ${languoid.name}, the official language of `)}</li>)}</ul> : null}
+                    {languoid.parents ? <ul>{languoid.parents.map(parentLanguoid => <li key={parentLanguoid.id}>{languageNarrative(parentLanguoid, ` a contributing language of ${languoid.name}, the official language of `)}</li>)}</ul> : null}
                 </>
             )
         }
@@ -125,26 +125,26 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
         return null;
     }
 
-    function formatNarrative(narrative, state) {
+    function formatNarrative(narrative) {
         return [...narrative.matchAll(/\[(.*?)\]\((.+?):(.+?)\)|([^\[]+)/g).map((match, index) => {
             if (match[4]) {
                 return <React.Fragment key={index}>{match[4]}</React.Fragment>
             }
 
-            if (match[2] == 'country' && match[3] != country.slug) {
+            if (match[2] == 'country' && match[3] != polity.slug) {
                 let slug = match[3];
                 let name = match[1];
-                return <a key={index} onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectCountry(slug); }} href={getCountryUrl(slug)}>{name}</a>
+                return <a key={index} onClick={(e) => { e.preventDefault(); e.stopPropagation(); selectPolity(slug); }} href={getPolityUrl(slug)}>{name}</a>
             }
 
             return <React.Fragment key={index}>{match[1]}</React.Fragment>
         })];
     }
 
-    function scriptNarrative(culture){
-        if (culture.script) {
+    function scriptNarrative() {
+        if (polity.script) {
             return (
-                <p>{culture.languoid ? <>The contemporary {culture.languoid.name} literary tradition is centered around</> : <>{conjugate(culture.name.grammaticalNumber, "", "The ", "The ")}{culture.name.name} uses</>} the <strong>{culture.script.name}</strong> writing system. The {culture.script.name} script is a {culture.script.case}, {culture.script.flow} {culture.script.type}, printed {culture.script.verticalOrientation} in {culture.script.flow}, {culture.script.fitting} {culture.script.format}.</p>
+                <p>{polity.languoid ? <>The contemporary {polity.languoid.name} literary tradition is centered around</> : <>{conjugate(polity.name.grammaticalNumber, "", "The ", "The ")}{polity.name.name} uses</>} the <strong>{polity.script.name}</strong> writing system. The {polity.script.name} script is a {polity.script.case}, {polity.script.flow} {polity.script.type}, printed {polity.script.verticalOrientation} in {polity.script.flow}, {polity.script.fitting} {polity.script.format}.</p>
             )
         }
     }
@@ -169,41 +169,41 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
         return (<strong>{languoid.name}</strong>);
     }
 
-    if (!country) {
+    if (!polity) {
         return null;
     }
 
-    // , has a population of {country?.population.toLocaleString()} people.
-    // , located in the region of {country?.state?.region.name}, on the continent of {country?.state?.region.continent.name}
+    // , has a population of {polity?.population.toLocaleString()} people.
+    // , located in the region of {polity?.state?.region.name}, on the continent of {polity?.state?.region.continent.name}
     return (
         <div className={'almanach'} style={{flex: 1, background: "#f5f5f5"}}>
             <div className={'overview'}>
-                <h1>{country.name.name}</h1>
-                {country.flag?.shape ? (
-                    <div className={"flag shape-" + country.flag.shape}>
-                        <img src={"/storage/flags/" + country?.slug + ".svg"}/>
-                        {/*<div className="language-name">{country.flag?.shape}</div>*/}
+                <h1>{polity.name.name}</h1>
+                {polity.flag?.shape ? (
+                    <div className={"flag shape-" + polity.flag.shape}>
+                        <img src={"/storage/flags/" + polity?.slug + ".svg"}/>
+                        {/*<div className="language-name">{polity.flag?.shape}</div>*/}
                     </div>
                 ) : null}
-                {country.flag?.attribution ? (<p className={"attribution"}>by {country.flag.attribution}</p>) : null}
+                {polity.flag?.attribution ? (<p className={"attribution"}>by {polity.flag.attribution}</p>) : null}
                 <h2>Overview</h2>
                 <table>
                     <tbody>
                     <tr>
                         <th>Size</th>
-                        <td className={"value"}>{country.area.toLocaleString()} km²</td>
+                        <td className={"value"}>{polity.area.toLocaleString()} km²</td>
                     </tr>
                     <tr>
                         <th>Capital</th>
-                        <td className={"value"}>{country.capital}</td>
+                        <td className={"value"}>{polity.capital}</td>
                     </tr>
                     <tr>
                         <th>Population</th>
-                        <td className={"value"}>{country.population?.toLocaleString()}</td>
+                        <td className={"value"}>{polity.population?.toLocaleString()}</td>
                     </tr>
                     <tr>
                         <th>Density</th>
-                        <td className={"value"}>{country.population ? (country.population / country.area)?.toLocaleString() + ' per km²' : ''}</td>
+                        <td className={"value"}>{polity.population ? (polity.population / polity.area)?.toLocaleString() + ' per km²' : ''}</td>
                     </tr>
                     </tbody>
                 </table>
@@ -228,27 +228,27 @@ export default function Almanach({ country, selectCountry, getCountryUrl }) {
             <div className={'overview-side'}></div>
             <div className={'country'}>
                 <p>
-                    {polityText(country)}
+                    {polityText()}
                 </p>
             </div>
             <div className={'country-otl'}>
 
             </div>
             <div className={'language'}>
-                {languageNarrative(country.languoid, country, country.languoid?.role === 'lingua_franca' ? ' the lingua franca of ' : undefined)}
+                {languageNarrative(polity.languoid, polity.languoid?.role === 'lingua_franca' ? ' the lingua franca of ' : undefined)}
             </div>
             <div className={'language-sources'}>
-                {country?.languoid ? <h2>About the Language</h2> : null}
-                {country?.languoid ? <LanguageSourcesSection languoid={country?.languoid}/> : null}
-                {country?.languoid?.parents ? <h2>About the contributing Languages</h2> : null}
-                {country?.languoid?.parents?.filter(parentLanguoid => parentLanguoid.source.name).map(parentLanguoid => <LanguageSourcesSection key={parentLanguoid.id} languoid={parentLanguoid}/>)}
+                {polity?.languoid ? <h2>About the Language</h2> : null}
+                {polity?.languoid ? <LanguageSourcesSection languoid={polity?.languoid}/> : null}
+                {polity?.languoid?.parents ? <h2>About the contributing Languages</h2> : null}
+                {polity?.languoid?.parents?.filter(parentLanguoid => parentLanguoid.source.name).map(parentLanguoid => <LanguageSourcesSection key={parentLanguoid.id} languoid={parentLanguoid}/>)}
             </div>
             <div className={'script'}>
-                {scriptNarrative(country)}
+                {scriptNarrative()}
             </div>
             <div className={'script-sources'}>
-                {country?.script ? <h2>About the Script</h2> : null}
-                {country?.script ? <ScriptSourcesSection script={country?.script}/> : null}
+                {polity?.script ? <h2>About the Script</h2> : null}
+                {polity?.script ? <ScriptSourcesSection script={polity?.script}/> : null}
             </div>
 
             {/*var familyArticle = ['A', 'E', 'I', 'O', 'U'].includes(territory[8][0]) ? 'an' : 'a';

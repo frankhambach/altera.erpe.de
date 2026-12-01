@@ -1,19 +1,19 @@
 import React from "react";
-import {groupNameFor, SELECTABLE_ASPECTS} from "@/lib/map/aspects";
+import {groupNameFor, SELECTABLE_DIMENSIONS} from "@/lib/map/dimensions";
 
 /**
- * The map's title block: which aspect colours the globe, and whether to
+ * The map's title block: which dimension colours the globe, and whether to
  * colour every group at once rather than only the one under the pointer.
  */
-export default function MapControls({aspect, currentAspect, onAspectChange, showAllGroups, onShowAllGroupsChange}) {
+export default function MapControls({dimension, currentDimension, onDimensionChange, showAllGroups, onShowAllGroupsChange}) {
     return (
         <div className="title">
             <h1>Explore<br /><em>Altera</em></h1>
 
-            <div className="aspect-switcher">
-                <label htmlFor="aspect-select">by </label>
-                <select id="aspect-select" aria-label="Map view" value={currentAspect} onChange={onAspectChange}>
-                    {SELECTABLE_ASPECTS.map(option => (
+            <div className="dimension-switcher">
+                <label htmlFor="dimension-select">by </label>
+                <select id="dimension-select" aria-label="Map view" value={currentDimension} onChange={onDimensionChange}>
+                    {SELECTABLE_DIMENSIONS.map(option => (
                         <option key={option.value} value={option.value}>{option.label}</option>
                     ))}
                 </select>
@@ -31,7 +31,7 @@ export default function MapControls({aspect, currentAspect, onAspectChange, show
                     />
                     <div className="slider round"></div>
                 </div>
-                <div className="label">Show all {groupNameFor(aspect)}</div>
+                <div className="label">Show all {groupNameFor(dimension)}</div>
             </label>
         </div>
     );

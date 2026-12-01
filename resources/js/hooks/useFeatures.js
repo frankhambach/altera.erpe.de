@@ -14,7 +14,7 @@ const RESOLUTIONS = [
     {name: 'medium', file: 'polities.d3.medium.geojson'}
 ];
 
-const NOTHING_LOADED = {territories: null, bounds: new Map(), resolution: null};
+const NOTHING_LOADED = {features: null, bounds: new Map(), resolution: null};
 
 /**
  * Gate that only ever lets finer geometry through.
@@ -37,14 +37,14 @@ export function createResolutionGate() {
 }
 
 /**
- * Load the territory geometries, progressively refining them.
+ * Load the polities' geometries, progressively refining them.
  *
  * The features and their bounding caps are held in one piece of state so they
  * can never be observed out of step. React 17 does not batch updates made from
  * a promise callback, so two separate setters would render once with new
  * features and stale bounds.
  */
-export function useTerritories() {
+export function useFeatures() {
     const [data, setData] = useState(NOTHING_LOADED);
     const [error, setError] = useState(null);
 
@@ -68,14 +68,14 @@ export function useTerritories() {
                     if (isCancelled || !accepts(rank)) return;
 
                     setData({
-                        territories: loaded.features,
+                        features: loaded.features,
                         bounds: computeFeatureBounds(loaded.features),
                         resolution: name
                     });
                 })
                 .catch(loadError => {
                     if (isCancelled) return;
-                    console.error(`Failed to load ${name}-resolution territories`, loadError);
+                    console.error(`Failed to load ${name}-resolution features`, loadError);
                     setError(loadError);
                 });
         });

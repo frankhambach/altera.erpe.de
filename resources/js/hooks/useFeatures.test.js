@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {createResolutionGate} from '@/hooks/useTerritories';
+import {createResolutionGate} from '@/hooks/useFeatures';
 
 /** Apply resolutions in the order their responses arrive; report what stuck. */
 function applied(arrivalOrder) {

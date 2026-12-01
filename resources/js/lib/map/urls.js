@@ -3,29 +3,29 @@
  *
  * These mirror routes/web.php:
  *   /explore/globe
- *   /explore/globe/with/{aspect}
+ *   /explore/globe/with/{dimension}
  *   /explore/country/{slug}
- *   /explore/country/{slug}/on/globe/with/{aspect}
+ *   /explore/country/{slug}/on/globe/with/{dimension}
  *
- * 'countries' is the map's default view and has no aspect segment of its own.
+ * 'federations' is the map's default view and has no dimension segment of its own.
  */
 
-export const DEFAULT_ASPECT = 'countries';
+export const DEFAULT_DIMENSION = 'federations';
 
-function hasAspectSegment(aspect) {
-    return Boolean(aspect) && aspect !== DEFAULT_ASPECT;
+function hasDimensionSegment(dimension) {
+    return Boolean(dimension) && dimension !== DEFAULT_DIMENSION;
 }
 
-/** The globe on its own, optionally coloured by `aspect`. */
-export function globeUrl(aspect) {
-    return hasAspectSegment(aspect)
-        ? `/explore/globe/with/${aspect}`
+/** The globe on its own, optionally coloured by `dimension`. */
+export function globeUrl(dimension) {
+    return hasDimensionSegment(dimension)
+        ? `/explore/globe/with/${dimension}`
         : '/explore/globe';
 }
 
-/** The globe focused on one territory, optionally coloured by `aspect`. */
-export function countryUrl(slug, aspect) {
-    return hasAspectSegment(aspect)
-        ? `/explore/country/${slug}/on/globe/with/${aspect}`
+/** The globe focused on one polity, optionally coloured by `dimension`. */
+export function polityUrl(slug, dimension) {
+    return hasDimensionSegment(dimension)
+        ? `/explore/country/${slug}/on/globe/with/${dimension}`
         : `/explore/country/${slug}`;
 }

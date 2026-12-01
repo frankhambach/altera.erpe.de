@@ -96,18 +96,18 @@ describe('buildGroupStyles', () => {
         expect(css).toContain('.active-sg11 path.g1.sg11');
     });
 
-    it('gives the hovered territory the full colour', () => {
+    it('gives the hovered polity the full colour', () => {
         expect(css).toContain('.active-g1 path.g1:hover { fill: #C4452F }');
     });
 
     it('themes the tooltip to match, with legible text', () => {
-        expect(css).toContain('.tooltip.g1 .state-name .territory-name');
+        expect(css).toContain('.tooltip.g1 .polity-names .polity-name');
         expect(css).toContain('color: #ffffff');
     });
 });
 
 describe('buildMultiGroupStyles', () => {
-    it('returns nothing when no territory spans several groups', () => {
+    it('returns nothing when no polity spans several groups', () => {
         expect(buildMultiGroupStyles({multiGroups: [], groups, subGroupToFamily}))
             .toEqual({patterns: [], css: ''});
     });
@@ -148,7 +148,7 @@ describe('buildMultiGroupStyles', () => {
 
     it('animates the tooltip through the colours of every family involved', () => {
         expect(css).toContain('@keyframes kftn1-2');
-        expect(css).toContain('.tooltip.g1.g2 .state-name .territory-name');
+        expect(css).toContain('.tooltip.g1.g2 .polity-names .polity-name');
     });
 
     it('does not emit the malformed rule the inline version used to', () => {

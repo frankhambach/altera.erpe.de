@@ -16,31 +16,29 @@ use Inertia\Response;
  */
 class MapController extends BaseController
 {
-    public function country(string $countrySlug, string $aspect = null): Response
+    public function map(string $dimension = null): Response
     {
         return Inertia::render('ExploreMap', [
-            'map' => fn () => $this->getMap($aspect),
-            'country' => fn () => (new PolityDetail())->build($countrySlug),
+            'map' => fn () => $this->getMap($dimension),
+            'polity' => fn () => null,
         ]);
     }
 
-    public function map(string $aspect = null): Response
+    public function polity(string $politySlug, string $dimension = null): Response
     {
         return Inertia::render('ExploreMap', [
-            'map' => fn () => $this->getMap($aspect),
-            'country' => fn () => null,
+            'map' => fn () => $this->getMap($dimension),
+            'polity' => fn () => (new PolityDetail())->build($politySlug),
         ]);
     }
 
-    private function getMap(?string $aspect): array
+    private function getMap(?string $urlSegment): array
     {
-        $dimension = $aspect === null ? Dimension::Federations : Dimension::from($aspect);
-        $map = (new DimensionMap())->build($dimension);
+        $dimension = $urlSegment === null ? Dimension::Federations : Dimension::from($urlSegment);
 
         return [
-            'groups' => $map['groups'],
-            'cultures' => $map['polities'],
-            'aspect' => $dimension === Dimension::Federations ? 'countries' : $dimension->value,
+            ...(new DimensionMap())->build($dimension),
+            'dimension' => $dimension->value,
         ];
     }
 }

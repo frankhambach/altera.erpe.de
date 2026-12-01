@@ -83,10 +83,13 @@ for (const file of files.filter(f => /^geojson\..+\.json$/.test(f))) {
         .map(feature => JSON.stringify(feature));
     fs.writeFileSync(path.join(outDir, file.replace(/\.json$/, '.jsonl')), lines.join('\n') + '\n');
 }
-/** The array key holding the drawn entries: `cultures`, unless renamed. */
-const drawnKey = renames.get('cultures') ?? 'cultures';
+/**
+ * The array key holding the drawn entries. Snapshots from before the polity
+ * rename call it `cultures`; normalise those with `--rename cultures=polities`.
+ */
+const drawnKey = renames.get('cultures') ?? 'polities';
 
-// Some map entries carry only an id: those of the countries and regions maps.
+// Some map entries carry only an id: those of the federations and regions maps.
 // Not all of them have a feature (a polity too small to draw has none), but
 // the taxonomy maps list every entry with its slug, so they fill the gaps.
 for (const file of files.filter(f => /^map\..+\.json$/.test(f))) {

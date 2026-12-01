@@ -4,20 +4,20 @@ import Tooltip from "@/Components/Tooltip";
 import {Inertia} from "@inertiajs/inertia";
 import Almanach from "@/Components/Almanach";
 import MapControls from "@/Components/MapControls";
-import TerritoryLookup from "@/Components/TerritoryLookup";
+import PolityLookup from "@/Components/PolityLookup";
 import {getBaseScale} from "@/lib/geo/viewport";
 import {fitRotationAndScale} from "@/lib/geo/fitFeature";
 import {getGroupIds, highlightClasses} from "@/lib/map/classNames";
-import {countryUrl, globeUrl} from "@/lib/map/urls";
+import {polityUrl, globeUrl} from "@/lib/map/urls";
 import {
-    buildCountryList,
-    buildCulturesById,
+    buildPolityList,
+    buildPolitiesById,
     buildGroupIdsBySubGroupId,
     buildGroupsById,
-    buildTerritoriesById,
-    buildTerritoriesBySlug
+    buildFeaturesById,
+    buildFeaturesBySlug
 } from "@/lib/map/lookups";
-import {useTerritories} from "@/hooks/useTerritories";
+import {useFeatures} from "@/hooks/useFeatures";
 import {useTooltipController} from "@/hooks/useTooltipController";
 import {useLatestRef} from "@/hooks/useLatestRef";
 import {createCamera} from "@/lib/globe/Camera";
@@ -33,18 +33,18 @@ const MAX_SCALE = 10;
 const PANEL_OPEN_HEIGHT = 34;
 const PANEL_CLOSED_HEIGHT = 100;
 
-export default function Globe({ aspect, cultures, groups, country }) {
-    const [currentAspect, setCurrentAspect] = useState(aspect || '');
-    // sync whenever the server-provided aspect changes (Inertia visit may update props)
-    useEffect(() => setCurrentAspect(aspect), [aspect]);
+export default function Globe({ dimension, polities, groups, polity }) {
+    const [currentDimension, setCurrentDimension] = useState(dimension || '');
+    // sync whenever the server-provided dimension changes (Inertia visit may update props)
+    useEffect(() => setCurrentDimension(dimension), [dimension]);
 
-    const [currentCountrySlug, setCurrentCountrySlug] = useState(country?.slug || '');
-    useEffect(() => setCurrentCountrySlug(country?.slug || ''), [country]);
+    const [currentPolitySlug, setCurrentPolitySlug] = useState(polity?.slug || '');
+    useEffect(() => setCurrentPolitySlug(polity?.slug || ''), [polity]);
 
-    const previousCountrySlugRef = useRef(null);
+    const previousPolitySlugRef = useRef(null);
     const hasDataRef = useRef(false);
 
-    const {territories, bounds} = useTerritories();
+    const {features, bounds} = useFeatures();
     const [hoveredId, setHoveredId] = useState(null);
     const [showAllGroups, setShowAllGroups] = useState(false);
 
@@ -54,18 +54,18 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
     const tooltip = useTooltipController(tooltipRef);
 
-    const territoriesById = useMemo(() => buildTerritoriesById(territories), [territories]);
-    const culturesById = useMemo(() => buildCulturesById(cultures), [cultures]);
+    const featuresById = useMemo(() => buildFeaturesById(features), [features]);
+    const politiesById = useMemo(() => buildPolitiesById(polities), [polities]);
     const groupsById = useMemo(() => buildGroupsById(groups), [groups]);
     const groupIdsBySubGroupId = useMemo(() => buildGroupIdsBySubGroupId(groups), [groups]);
-    const territoriesBySlug = useMemo(() => buildTerritoriesBySlug(territories), [territories]);
+    const featuresBySlug = useMemo(() => buildFeaturesBySlug(features), [features]);
 
-    const hoveredTerritory = useMemo(() => territoriesById.get(hoveredId)?.properties, [hoveredId, territoriesById]);
-    const hoveredCulture = useMemo(() => culturesById.get(hoveredId), [hoveredId, culturesById]);
-    const hoveredGroups = useMemo(() => getGroupIds(hoveredCulture, groupIdsBySubGroupId).map(groupId => groupsById.get(groupId)), [hoveredCulture, groupsById, groupIdsBySubGroupId]);
-    const hoveredSubGroups = useMemo(() => hoveredCulture?.subGroups.flatMap(subGroupId => groupsById.get(groupIdsBySubGroupId.get(subGroupId)).subGroups.filter(subGroup => subGroup.id === subGroupId)) ?? [], [hoveredCulture, groupsById, groupIdsBySubGroupId]);
+    const hoveredFeature = useMemo(() => featuresById.get(hoveredId)?.properties, [hoveredId, featuresById]);
+    const hoveredPolity = useMemo(() => politiesById.get(hoveredId), [hoveredId, politiesById]);
+    const hoveredGroups = useMemo(() => getGroupIds(hoveredPolity, groupIdsBySubGroupId).map(groupId => groupsById.get(groupId)), [hoveredPolity, groupsById, groupIdsBySubGroupId]);
+    const hoveredSubGroups = useMemo(() => hoveredPolity?.subGroups.flatMap(subGroupId => groupsById.get(groupIdsBySubGroupId.get(subGroupId)).subGroups.filter(subGroup => subGroup.id === subGroupId)) ?? [], [hoveredPolity, groupsById, groupIdsBySubGroupId]);
 
-    const countries = useMemo(() => buildCountryList(territories), [territories]);
+    const polityList = useMemo(() => buildPolityList(features), [features]);
 
     // Camera state deliberately lives outside React; see lib/globe/Camera.
     const cameraRef = useRef(null);
@@ -122,7 +122,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
     }
 
     function expand() {
-        animateContainerHeight(country ? PANEL_OPEN_HEIGHT : PANEL_CLOSED_HEIGHT, PANEL_CLOSED_HEIGHT);
+        animateContainerHeight(polity ? PANEL_OPEN_HEIGHT : PANEL_CLOSED_HEIGHT, PANEL_CLOSED_HEIGHT);
     }
 
     /**
@@ -130,13 +130,13 @@ export default function Globe({ aspect, cultures, groups, country }) {
      * drawn, its members' together. Undefined when there is nothing to frame.
      */
     function focusTarget(slug) {
-        const feature = territoriesBySlug.get(slug);
-        if (feature || country?.slug !== slug || !country.memberSlugs) {
+        const feature = featuresBySlug.get(slug);
+        if (feature || polity?.slug !== slug || !polity.memberSlugs) {
             return feature;
         }
 
-        const geometries = country.memberSlugs
-            .map(memberSlug => territoriesBySlug.get(memberSlug)?.geometry)
+        const geometries = polity.memberSlugs
+            .map(memberSlug => featuresBySlug.get(memberSlug)?.geometry)
             .filter(Boolean);
 
         return geometries.length > 0
@@ -144,12 +144,12 @@ export default function Globe({ aspect, cultures, groups, country }) {
             : undefined;
     }
 
-    function focusCountry(feature) {
-        const heightInVh = country ? PANEL_OPEN_HEIGHT : PANEL_CLOSED_HEIGHT;
+    function focusPolity(feature) {
+        const heightInVh = polity ? PANEL_OPEN_HEIGHT : PANEL_CLOSED_HEIGHT;
 
         if (feature) {
             // Fit against the height the container will END at, not the one it
-            // has now, or the country lands at the wrong zoom once the panel has
+            // has now, or the polity lands at the wrong zoom once the panel has
             // finished opening.
             const {width, height} = getViewport();
             const targetHeight = height / heightInVh * PANEL_OPEN_HEIGHT;
@@ -167,7 +167,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
         animateContainerHeight(heightInVh, PANEL_OPEN_HEIGHT);
     }
 
-    function focusCountryImmediately(feature) {
+    function focusPolityImmediately(feature) {
         if (!feature) return;
         const {width, height} = getViewport();
 
@@ -184,9 +184,9 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
     function handleHover(event, feature) {
         const id = feature.properties.id;
-        const culture = culturesById.get(id);
+        const hovered = politiesById.get(id);
 
-        sceneRef.current?.setHighlight(culture ? highlightClasses(culture, groupIdsBySubGroupId) : '');
+        sceneRef.current?.setHighlight(hovered ? highlightClasses(hovered, groupIdsBySubGroupId) : '');
 
         setHoveredId(id);
         tooltip.showAt(event);
@@ -200,7 +200,7 @@ export default function Globe({ aspect, cultures, groups, country }) {
 
     function handleSelect(event, feature) {
         event.stopPropagation();
-        selectCountry(feature.properties.slug);
+        selectPolity(feature.properties.slug);
     }
 
     const handlersRef = useLatestRef({
@@ -247,87 +247,87 @@ export default function Globe({ aspect, cultures, groups, country }) {
     // Feed the scene, then move the camera if the selection changed.
     useEffect(() => {
         const scene = sceneRef.current;
-        if (!scene || !territories) return;
+        if (!scene || !features) return;
 
-        scene.setData({territories, bounds, culturesById, groupIdsBySubGroupId, currentSlug: currentCountrySlug});
+        scene.setData({features, bounds, politiesById, groupIdsBySubGroupId, currentSlug: currentPolitySlug});
 
         // The first geometry to arrive is placed, never animated to: opening
-        // straight onto a country should start there rather than fly there.
+        // straight onto a polity should start there rather than fly there.
         if (!hasDataRef.current) {
             hasDataRef.current = true;
 
-            if (currentCountrySlug) {
-                focusCountryImmediately(focusTarget(currentCountrySlug));
+            if (currentPolitySlug) {
+                focusPolityImmediately(focusTarget(currentPolitySlug));
             }
 
-            previousCountrySlugRef.current = currentCountrySlug || null;
+            previousPolitySlugRef.current = currentPolitySlug || null;
             scene.render();
             return;
         }
 
         scene.render();
 
-        if (currentCountrySlug) {
-            if (currentCountrySlug !== previousCountrySlugRef.current) {
-                focusCountry(focusTarget(currentCountrySlug));
-                previousCountrySlugRef.current = currentCountrySlug;
+        if (currentPolitySlug) {
+            if (currentPolitySlug !== previousPolitySlugRef.current) {
+                focusPolity(focusTarget(currentPolitySlug));
+                previousPolitySlugRef.current = currentPolitySlug;
             }
-        } else if (previousCountrySlugRef.current !== null) {
+        } else if (previousPolitySlugRef.current !== null) {
             expand();
-            previousCountrySlugRef.current = null;
+            previousPolitySlugRef.current = null;
         }
-    }, [territories, bounds, culturesById, groupIdsBySubGroupId, currentCountrySlug]);
+    }, [features, bounds, politiesById, groupIdsBySubGroupId, currentPolitySlug]);
 
-    function handleAspectChange(event) {
+    function handleDimensionChange(event) {
         const next = event.target.value || '';
-        setCurrentAspect(next);
-        const url = currentCountrySlug ? countryUrl(currentCountrySlug, next) : globeUrl(next);
+        setCurrentDimension(next);
+        const url = currentPolitySlug ? polityUrl(currentPolitySlug, next) : globeUrl(next);
 
         // Use Inertia to visit the new URL without full page reload and preserve component state
         Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
     }
 
-    function selectCountry(slug) {
-        containerRef.current.style.height = currentCountrySlug ? `${PANEL_OPEN_HEIGHT}vh` : `${PANEL_CLOSED_HEIGHT}vh`;
-        setCurrentCountrySlug(slug);
-        Inertia.get(getCountryUrl(slug), {}, { preserveState: true, preserveScroll: true, only: ["country"] });
+    function selectPolity(slug) {
+        containerRef.current.style.height = currentPolitySlug ? `${PANEL_OPEN_HEIGHT}vh` : `${PANEL_CLOSED_HEIGHT}vh`;
+        setCurrentPolitySlug(slug);
+        Inertia.get(getPolityUrl(slug), {}, { preserveState: true, preserveScroll: true, only: ["polity"] });
     }
 
-    function getCountryUrl(slug) {
-        return countryUrl(slug, currentAspect);
+    function getPolityUrl(slug) {
+        return polityUrl(slug, currentDimension);
     }
 
     function handleExpand(event) {
         containerRef.current.style.height = `${PANEL_OPEN_HEIGHT}vh`;
-        setCurrentCountrySlug('');
-        Inertia.get(globeUrl(currentAspect), {}, { preserveState: true, preserveScroll: true, only: ["country"] });
+        setCurrentPolitySlug('');
+        Inertia.get(globeUrl(currentDimension), {}, { preserveState: true, preserveScroll: true, only: ["polity"] });
     }
 
     return (
-        <div className={currentCountrySlug ? 'territory-details' : 'explore'} style={{width: "100%", height: "100vh", display: "flex", flexDirection: "column"}}>
+        <div className={currentPolitySlug ? 'polity-details' : 'explore'} style={{width: "100%", height: "100vh", display: "flex", flexDirection: "column"}}>
             {/* The scene owns this element's descendants and the <svg>'s class
                 attribute; React must not render a class onto the <svg>. */}
             <div ref={containerRef} className="map">
                 <MapControls
-                    aspect={aspect}
-                    currentAspect={currentAspect}
-                    onAspectChange={handleAspectChange}
+                    dimension={dimension}
+                    currentDimension={currentDimension}
+                    onDimensionChange={handleDimensionChange}
                     showAllGroups={showAllGroups}
                     onShowAllGroupsChange={setShowAllGroups}
                 />
 
-                <TerritoryLookup
-                    countries={countries}
-                    value={currentCountrySlug}
-                    onSelect={selectCountry}
+                <PolityLookup
+                    polities={polityList}
+                    value={currentPolitySlug}
+                    onSelect={selectPolity}
                 />
 
                 <svg ref={svgRef} style={{width: "100%", height: "100%"}}/>
             </div>
 
-            <Tooltip ref={tooltipRef} territory={hoveredTerritory} culture={hoveredCulture} aspect={aspect} groups={hoveredGroups} subGroups={hoveredSubGroups}/>
-            {country != null ? <div className={"expand"}><button onClick={handleExpand}>Expand</button></div> : null}
-            {country != null ? <Almanach country={country} selectCountry={selectCountry} getCountryUrl={getCountryUrl}/> : null}
+            <Tooltip ref={tooltipRef} feature={hoveredFeature} polity={hoveredPolity} dimension={dimension} groups={hoveredGroups} subGroups={hoveredSubGroups}/>
+            {polity != null ? <div className={"expand"}><button onClick={handleExpand}>Expand</button></div> : null}
+            {polity != null ? <Almanach polity={polity} selectPolity={selectPolity} getPolityUrl={getPolityUrl}/> : null}
         </div>
     );
 }

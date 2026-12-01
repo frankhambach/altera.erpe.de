@@ -32,7 +32,7 @@ html, body {
     color: #C0904F;
     font-style: normal;
 }
-.aspect-switcher label {
+.dimension-switcher label {
     font-family: "Cormorant Garamond", serif;
     font-optical-sizing: auto;
     font-weight: 500;
@@ -41,19 +41,19 @@ html, body {
     margin: 0;
     display: inline-block;
 }
-.title #aspect-select {
+.title #dimension-select {
     font-family: "Cormorant Garamond", serif;
     font-optical-sizing: auto;
     font-weight: 500;
     font-size: 18px;
 }
 
-.territory-lookup {
+.polity-lookup {
     position: absolute;
     left: 15%;
     bottom: 30px;
 }
-.territory-lookup label {
+.polity-lookup label {
     font-family: "Open Sans", sans-serif;
     font-optical-sizing: auto;
     font-weight: 700;
@@ -212,7 +212,7 @@ input:checked + .slider:before {
     flex-shrink: 0;
 }
 
-.territory-details .map {
+.polity-details .map {
     height: 34vh;
 }
 
@@ -240,24 +240,24 @@ input:checked + .slider:before {
     display: none;
 }
 
-/*.territory-details .almanach {
+/*.polity-details .almanach {
     display: grid;
 }*/
 
-.territory {
+.polity {
     fill: #EBF3F9;
     stroke: #FFFFFF;
     stroke-width: 1px;
 }
 
-.territory:hover {
+.polity:hover {
     fill: #ababab;
 }
 
-.territory.current {
+.polity.current {
     fill: #D1CBC3;
 }
-.current-territory {
+.current-polity {
     pointer-events: none;
     fill: none;
     stroke: #E1874A;
@@ -329,7 +329,7 @@ text {
     border-right: solid 8px transparent;
 }
 
-.tooltip .state-name {
+.tooltip .polity-names {
     font-family: "Cormorant Garamond", serif;
     font-optical-sizing: auto;
     font-weight: 700;
@@ -342,7 +342,7 @@ text {
     box-shadow: 0 3px 3px 1px #00000033;
 }
 
-.tooltip .state-name .territory-name {
+.tooltip .polity-names .polity-name {
     background-color: #ababab;
     color: #ffffff;
     border-radius: 4px 4px 0 0;
@@ -350,11 +350,11 @@ text {
     padding: 4px 1em;
 }
 
-.tooltip .state-name:not(:has(.country-name)) .territory-name {
+.tooltip .polity-names:not(:has(.parent-name)) .polity-name {
     border-radius: 4px;
 }
 
-.tooltip .state-name .country-name {
+.tooltip .polity-names .parent-name {
     background-color: #ababab7f;
     color: #ffffff;
     border-radius: 0 0 4px 4px;
@@ -371,8 +371,8 @@ text {
     transition: transform 170ms ease, opacity 170ms ease, max-height 170ms ease;*/
 }
 
-/*.tooltip.show .state-name .country-name,
-.tooltip.visible .state-name .country-name {
+/*.tooltip.show .polity-names .parent-name,
+.tooltip.visible .polity-names .parent-name {
     transform: translateY(0);
     opacity: 1;
     max-height: 200px; / adjust if content may be taller /
@@ -462,7 +462,7 @@ text {
         font-size: 4rem;
     }
 
-    .territory-lookup {
+    .polity-lookup {
         left: 10%;
     }
 
@@ -477,7 +477,7 @@ text {
         font-size: 3rem;
     }
 
-    .territory-lookup {
+    .polity-lookup {
         left: 5%;
     }
 }
@@ -491,11 +491,11 @@ text {
         font-size: 2.5rem;
     }
 
-    .territory-lookup {
+    .polity-lookup {
         left: 2rem;
     }
 
-    .territory-lookup label {
+    .polity-lookup label {
         display: none;
     }
 }

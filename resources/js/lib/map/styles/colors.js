@@ -1,7 +1,7 @@
 import pSBC from 'shade-blend-color';
 
-/** Fill of a territory that is not currently highlighted. */
-export const DEFAULT_TERRITORY_COLOR = '#EBF3F9';
+/** Fill of a polity that is not currently highlighted. */
+export const DEFAULT_POLITY_COLOR = '#EBF3F9';
 
 /** Blend towards the default fill: 0 keeps the group colour, 1 washes it out. */
 export const GROUP_TINT = 0.666;
@@ -22,7 +22,7 @@ export function contrastingTextColor(color) {
     return (red * 0.299 + green * 0.587 + blue * 0.114) > 186 ? '#000000' : '#ffffff';
 }
 
-/** Mix a group's colour towards the default territory fill. */
-export function tint(color, amount, base = DEFAULT_TERRITORY_COLOR) {
+/** Mix a group's colour towards the default polity fill. */
+export function tint(color, amount, base = DEFAULT_POLITY_COLOR) {
     return pSBC(amount, `#${color}`, base);
 }

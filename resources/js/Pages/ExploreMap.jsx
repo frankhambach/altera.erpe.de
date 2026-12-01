@@ -4,11 +4,11 @@ import './ExploreMap.css';
 import Globe from "@/Components/Globe";
 import {buildGroupStyles} from '@/lib/map/styles/groupStyles';
 import {buildMultiGroupStyles} from '@/lib/map/styles/multiGroupStyles';
-import {ASPECTS} from '@/lib/map/aspects';
+import {DIMENSIONS} from '@/lib/map/dimensions';
 
-export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }, country }) {
+export default function ExploreMap({ map: { groups, polities = [], dimension = '' }, polity }) {
     // The switcher's label, which is editorial; the value is an identifier.
-    const title = (country ? country.name.name + ' - ' : '') + `Explore Altera by ${ASPECTS.find(entry => entry.value === aspect)?.label ?? 'Countries'}`;
+    const title = (polity ? polity.name.name + ' - ' : '') + `Explore Altera by ${DIMENSIONS.find(entry => entry.value === dimension)?.label ?? 'Countries'}`;
     document.title = title;
     useEffect(() => {
         document.title = title;
@@ -25,17 +25,17 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
         return m;
     }, [groups]);
 
-    // Distinct combinations of subgroups held by territories in more than one group.
+    // Distinct combinations of subgroups held by polities in more than one group.
     const multiGroups = useMemo(() => {
         const byKey = new Map();
-        cultures
-            .filter(culture => culture.subGroups.length > 1)
-            .forEach(culture => {
-                const subGroupIds = culture.subGroups.slice().sort();
+        polities
+            .filter(polity => polity.subGroups.length > 1)
+            .forEach(polity => {
+                const subGroupIds = polity.subGroups.slice().sort();
                 byKey.set(subGroupIds.join('-'), subGroupIds);
             });
         return [...byKey.values()];
-    }, [cultures]);
+    }, [polities]);
 
     const groupStyles = useMemo(() => buildGroupStyles(groups), [groups]);
 
@@ -72,7 +72,7 @@ export default function ExploreMap({ map: { groups, cultures = [], aspect = '' }
                     </defs>
                 </svg>
             ) : null}
-            <Globe aspect={aspect} cultures={cultures} groups={groups} country={country}></Globe>
+            <Globe dimension={dimension} polities={polities} groups={groups} polity={polity}></Globe>
         </>
     );
 }
