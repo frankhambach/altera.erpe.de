@@ -26,7 +26,7 @@ php artisan test                              # PHPUnit (Unit + Feature suites)
 php artisan test --filter=AuthenticationTest
 ```
 
-Both suites pass. The PHP side is thin, though: it is the stock Breeze auth tests plus a placeholder unit test, and nothing covers the importers, the models or `MapController`. `UserFactory` is the only model factory, so a new Feature test has to build its own fixtures.
+Both suites pass. PHPUnit runs on MariaDB, not SQLite: the closure and the domain's CHECK constraints need it, so `php artisan test` needs an `altera_testing` database to exist (host and credentials from `.env`). It covers the domain rules, the node graph and both map props; nothing covers the importers yet. There are no model factories besides `UserFactory`: build fixtures with `tests/Support/WorldBuilder`.
 
 There is no linter configured. The Vite build does **not** catch undefined identifiers, so a deleted function with a surviving call site builds cleanly and throws at runtime. A one-off sweep catches it without adding a dependency:
 

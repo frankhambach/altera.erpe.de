@@ -37,7 +37,7 @@ class MapController extends BaseController
         $dimension = $urlSegment === null ? Dimension::Federations : Dimension::from($urlSegment);
 
         return [
-            ...(new DimensionMap())->build($dimension),
+            ...app(DimensionMap::class)->build($dimension),
             'dimension' => $dimension->value,
         ];
     }
