@@ -57,33 +57,46 @@ class NameNormalizer
         return $value;
     }
 
-    /** A feature id in the GeoJSON: without a trailing `+` or a parenthesis. */
+    /**
+     * A feature id in the GeoJSON: without a parenthesised piece number, a
+     * trailing `+` or the spaces around them.
+     */
     public static function feature(string $value): string
     {
-        return Str::of($value)->rtrim('+')->before('(');
+        return Str::of($value)->before('(')->trim()->rtrim('+')->trim()->toString();
     }
 
-    /** A polity as the flag sheet writes it, without its `(SON)` suffixes. */
+    /**
+     * A polity as the flag sheet writes it: without its Society of Nations
+     * suffix, ` (SON)` or ` ZOA (SON)`, or any other parenthesised note.
+     * "Chernobyl ZOA (SON)" is Chernobyl.
+     */
     public static function flag(string $value): string
     {
-        $value = Str::before($value, ' (');
-        if (Str::endsWith($value, ' ZOA (SON)')) {
-            $value = Str::substr($value, 0, Str::length($value) - 10);
+        foreach ([' ZOA (SON)', ' (SON)'] as $suffix) {
+            if (Str::endsWith($value, $suffix)) {
+                $value = Str::beforeLast($value, $suffix);
+                break;
+            }
         }
 
-        if (Str::endsWith($value, ' (SON)')) {
-            $value = Str::substr($value, 0, Str::length($value) - 6);
-        }
-
-        return $value;
+        return Str::before($value, ' (');
     }
 
     /**
      * A cell's text without surrounding whitespace, including the
      * non-breaking spaces the sheets contain.
+     *
+     * Not PHP's `trim()`, which takes its characters byte by byte: given the
+     * two bytes of a non-breaking space, it would also strip the second byte
+     * of a character such as "à".
      */
     public static function trim(mixed $value): string
     {
-        return trim((string) $value, " \n\r\t\v\x00\u{a0}");
+        $value = (string) $value;
+
+        return preg_replace('/^[\s\x{a0}\x{0}]+|[\s\x{a0}\x{0}]+$/u', '', $value)
+            // Not valid UTF-8: only ASCII whitespace can be removed safely.
+            ?? trim($value, " \n\r\t\v\x00");
     }
 }
