@@ -114,7 +114,7 @@ export default function Almanach({ polity, selectPolity, getPolityUrl }) {
                         {conjugate(polity.name.grammaticalNumber, "", "the ", "the ")}{polity.name.name}. </span>
                         {languoid.type == 'creole' ?
                             <span>{languoid.name} is a Creole language influenced by {formatList(languoid.parents.map((parent) => languageName(parent)))}.</span> :
-                            <span>{languoid.name} is {languoid.family?.name.startsWith(['A', 'E', 'I', 'O', 'U']) ? 'an' : 'a'} {languoid?.family?.name} language{languoid.genus? <>, belonging to the {languoid?.genus?.name} genus</> : null}. </span>}
+                            <span>{languoid.name} is {/^[AEIOU]/i.test(languoid.family?.name ?? '') ? 'an' : 'a'} {languoid?.family?.name} language{languoid.genus? <>, belonging to the {languoid?.genus?.name} genus</> : null}. </span>}
                         {languoid.family?.narrative ? formatNarrative(languoid.family.narrative) : null}
                     </p>
                     {languoid.parents ? <ul>{languoid.parents.map(parentLanguoid => <li key={parentLanguoid.id}>{languageNarrative(parentLanguoid, ` a contributing language of ${languoid.name}, the official language of `)}</li>)}</ul> : null}

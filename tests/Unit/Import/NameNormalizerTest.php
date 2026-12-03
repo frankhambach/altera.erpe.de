@@ -28,11 +28,16 @@ class NameNormalizerTest extends TestCase
     {
         $this->assertSame('Navarre', NameNormalizer::feature('Navarre+'));
         $this->assertSame('Martinique', NameNormalizer::feature('Martinique(2)'));
+        $this->assertSame('Martinique', NameNormalizer::feature('Martinique (2)'), 'No space is left behind.');
+        $this->assertSame('Navarre', NameNormalizer::feature('Navarre+ (2)'));
     }
 
     public function test_a_flag_name_loses_its_suffix(): void
     {
         $this->assertSame('Andamana', NameNormalizer::flag('Andamana (SON)'));
+        $this->assertSame('Chernobyl', NameNormalizer::flag('Chernobyl ZOA (SON)'));
+        $this->assertSame('Mammoth Is.', NameNormalizer::flag('Mammoth Is. (SON)'));
+        $this->assertSame('Navarre', NameNormalizer::flag('Navarre (Old)'));
         $this->assertSame('Navarre', NameNormalizer::flag('Navarre'));
     }
 
@@ -43,6 +48,15 @@ class NameNormalizerTest extends TestCase
         $this->assertSame('Dakota', NameNormalizer::area('North Dakota'));
         $this->assertSame('Dakota', NameNormalizer::area('South Dakota'));
         $this->assertSame('Eastland', NameNormalizer::area('Eastland'));
+    }
+
+    public function test_trim_keeps_characters_that_share_a_byte_with_a_non_breaking_space(): void
+    {
+        // "à" is C3 A0 and "¿" is C2 BF: each shares a byte with U+00A0
+        // (C2 A0), which a byte-wise trim would take apart.
+        $this->assertSame('Bogotà', NameNormalizer::trim("Bogotà\u{a0}"));
+        $this->assertSame('¿Qué?', NameNormalizer::trim(' ¿Qué?'));
+        $this->assertSame("\u{a0}", mb_substr(NameNormalizer::trim("x\u{a0}y"), 1, 1), 'Inner spaces stay.');
     }
 
     public function test_trim_removes_non_breaking_spaces(): void

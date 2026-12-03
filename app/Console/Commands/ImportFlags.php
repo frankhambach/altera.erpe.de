@@ -60,6 +60,8 @@ class ImportFlags extends Command
             $name = NameNormalizer::flag($countryName);
             $polity = $directory->find($name, includeOfficial: true);
             if (! $polity) {
+                $this->warn("Could not find a polity named $name for the flag of $countryName");
+
                 continue;
             }
 
