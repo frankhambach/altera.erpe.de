@@ -423,8 +423,14 @@ class ImportLanguoids extends Command
                 $countryLinks = $countries->map(fn ($country) => $this->narrativeLink($country, 'country'))->toArray();
                 $narrative = "$title the {$familyName} family can be found in {$this->formatList($countryLinks)}.";
             } else {
-                $mainContinents = $continents->filter(fn ($continent) => 1. * $continent['count'] / $polityCountPerContinent[$continent['slug']] ?? 0 > .2);
-                if ($mainContinents->count() < $continents->count()) {
+                // A main continent is one where more than a fifth of all
+                // polities speak a language of the family.
+                $mainContinents = $continents->filter(function (array $continent) use ($polityCountPerContinent) {
+                    $polityCount = $polityCountPerContinent[$continent['slug']] ?? 0;
+
+                    return $polityCount > 0 && $continent['count'] / $polityCount > .2;
+                });
+                if ($mainContinents->isNotEmpty() && $mainContinents->count() < $continents->count()) {
                     $mainContinentLinks = $mainContinents->map(fn ($continent) => $this->narrativeLink($continent, 'continent'))->toArray();
                     $narrative = "$title the {$familyName} family are concentrated mainly in {$this->formatList($mainContinentLinks)}";
                 } elseif ($continents->count() == 1) {
@@ -447,7 +453,6 @@ class ImportLanguoids extends Command
         return $narrative;
     }
 
-    /** Joins as `$as` the default short name of the `$type` whose id is in `$idColumn`. */
     /**
      * Folds a staged language without any Glottolog code into the group of
      * the same name. Such a row names no language: a polity listed as
