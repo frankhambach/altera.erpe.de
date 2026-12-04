@@ -21,10 +21,10 @@ use LogicException;
 enum Dimension: string
 {
     case Epidoxies = 'epidoxies';
+
     /** Membership in a federation or confederation; the globe's default view. */
     case Federations = 'federations';
     case Languages = 'languages';
-
     case Regions = 'regions';
     case Religions = 'religions';
     case Scripts = 'scripts';

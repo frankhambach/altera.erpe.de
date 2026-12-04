@@ -10,6 +10,7 @@ enum SelfRule: string
 {
     /** Non-sovereign self-government. */
     case Autonomy = 'autonomy';
+
     /** Sovereign self-government. */
     case Sovereignty = 'sovereignty';
 

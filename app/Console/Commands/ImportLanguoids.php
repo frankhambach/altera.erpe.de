@@ -197,7 +197,7 @@ class ImportLanguoids extends Command
         };
     }
 
-    private function consolidateLanguoids(Collection $multiLanguoids, Languoid $parentLanguoid = null): void
+    private function consolidateLanguoids(Collection $multiLanguoids, ?Languoid $parentLanguoid = null): void
     {
         foreach ($multiLanguoids as $multiLanguoid) {
             if ($multiLanguoid->languoid) {
@@ -281,7 +281,7 @@ class ImportLanguoids extends Command
      * polity, like a largely untouched mandate where lects of several families
      * are spoken, has no main language and stays unassigned.
      */
-    private function createLanguoid(string $name, LanguoidType $type, MultiLanguoidSource $multiLanguoidSource = null): Languoid
+    private function createLanguoid(string $name, LanguoidType $type, ?MultiLanguoidSource $multiLanguoidSource = null): Languoid
     {
         $languoid = Languoid::create(['slug' => $this->slugFor($name, $type->level()), 'level' => $type->level()]);
         $languoid->names()->create(['kind' => NameKind::Short, 'text' => $name]);

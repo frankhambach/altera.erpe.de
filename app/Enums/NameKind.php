@@ -15,6 +15,7 @@ enum NameKind: string
 
     /** The long, formal name: "the Kalmarian Commonwealth". */
     case Official = 'official';
+
     /** The everyday name: "Kalmaria". */
     case Short = 'short';
 }

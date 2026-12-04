@@ -61,7 +61,7 @@ class WorldBuilder
 
     private ?Polity $union = null;
 
-    public function area(string $name, string $quarter = null): static
+    public function area(string $name, ?string $quarter = null): static
     {
         $quarterId = $quarter === null ? null : $this->named(Quarter::create([
             'slug' => Str::slug($quarter),
@@ -73,13 +73,13 @@ class WorldBuilder
         return $this;
     }
 
-    public function confederation(string $name, string $code = null, array $attributes = []): static
+    public function confederation(string $name, ?string $code = null, array $attributes = []): static
     {
         return $this->union(PolityKind::Confederation, $name, $code, $attributes);
     }
 
     /** A dependency of `$of`, placed in the current area and region. */
-    public function dependency(string $name, Polity $of, string $code = null, array $attributes = []): static
+    public function dependency(string $name, Polity $of, ?string $code = null, array $attributes = []): static
     {
         return $this->polity(PolityKind::Dependency, $name, $code, [
             'parentId' => $of->id,
@@ -94,7 +94,7 @@ class WorldBuilder
         return $this->node(Epidoxy::class, NodeLevel::Epidoxy, $name);
     }
 
-    public function federation(string $name, string $code = null, array $attributes = []): static
+    public function federation(string $name, ?string $code = null, array $attributes = []): static
     {
         return $this->union(PolityKind::Federation, $name, $code, $attributes);
     }
@@ -105,7 +105,7 @@ class WorldBuilder
     }
 
     /** A language group; `$color` is six hex digits for its map colour. */
-    public function group(string $name, array $parents = [], string $color = null): Languoid
+    public function group(string $name, array $parents = [], ?string $color = null): Languoid
     {
         $group = $this->node(Languoid::class, NodeLevel::Group, $name, $parents);
         if ($color !== null) {
@@ -120,7 +120,7 @@ class WorldBuilder
         return $this->assign(Dimension::Epidoxies, $epidoxy);
     }
 
-    public function independency(string $name, string $code = null, array $attributes = []): static
+    public function independency(string $name, ?string $code = null, array $attributes = []): static
     {
         return $this->topLevel(PolityKind::Independency, $name, $code, $attributes);
     }
@@ -136,13 +136,13 @@ class WorldBuilder
         return $this->last ?? throw new LogicException('No polity has been created yet.');
     }
 
-    public function mandate(string $name, string $code = null, array $attributes = []): static
+    public function mandate(string $name, ?string $code = null, array $attributes = []): static
     {
         return $this->topLevel(PolityKind::Mandate, $name, $code, $attributes);
     }
 
     /** A member of the union created last. It takes its placement from the union. */
-    public function member(string $name, PolityKind $kind = PolityKind::Codependency, string $code = null, array $attributes = []): static
+    public function member(string $name, PolityKind $kind = PolityKind::Codependency, ?string $code = null, array $attributes = []): static
     {
         $union = $this->union ?? throw new LogicException("No union to hold the member $name.");
         $this->polity($kind, $name, $code, ['parentId' => $union->id, ...$attributes]);
@@ -171,7 +171,7 @@ class WorldBuilder
      * A region, on a continent and landmass created with the first region.
      * `$color` is six hex digits; without it the map derives one.
      */
-    public function region(string $name, string $color = null): static
+    public function region(string $name, ?string $color = null): static
     {
         if ($this->continent === null) {
             $landmass = $this->named(Landmass::create(['slug' => 'ecumina']), 'Ecumina');

@@ -20,6 +20,7 @@ enum NodeKind: string
     /** A language whose one parent is a language. */
     case Dialect = 'dialect';
     case Epidoxy = 'epidoxy';
+
     /** A language group with no parent. */
     case Family = 'family';
 
@@ -29,7 +30,6 @@ enum NodeKind: string
     /** A language with one parent, which is a group. */
     case Lect = 'lect';
     case Religion = 'religion';
-
     case Script = 'script';
     case Sect = 'sect';
 }

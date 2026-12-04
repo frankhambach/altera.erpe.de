@@ -22,7 +22,7 @@ trait HasNames
      * @return array{prefix: ?string, noun: string, adjective: ?string}|null
      *   null when there is no demonym in `$in`
      */
-    public function demonym(Languoid $in = null): ?array
+    public function demonym(?Languoid $in = null): ?array
     {
         $noun = $this->nameOf(NameKind::DemonymNoun, $in);
         if ($noun === null) {
@@ -40,7 +40,7 @@ trait HasNames
      * The name of the given kind in `$in`, or the default English name when
      * `$in` is null.
      */
-    public function nameOf(NameKind $kind = NameKind::Short, Languoid $in = null): ?Name
+    public function nameOf(NameKind $kind = NameKind::Short, ?Languoid $in = null): ?Name
     {
         $languoidId = $in?->getKey();
 
