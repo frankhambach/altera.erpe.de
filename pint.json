@@ -1,6 +1,18 @@
 {
     "preset": "laravel",
     "rules": {
+        "class_attributes_separation": {
+            "elements": {
+                "case": "only_if_meta",
+                "const": "one",
+                "method": "one",
+                "property": "one",
+                "trait_import": "none"
+            }
+        },
+        "nullable_type_declaration_for_default_null_value": {
+            "use_nullable_type_declaration": true
+        },
         "ordered_class_elements": {
             "sort_algorithm": "alpha"
         }

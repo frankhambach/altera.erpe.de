@@ -24,11 +24,14 @@ npx vitest run -t "refuses coarse geometry"   # one test by name
 
 php artisan test                              # PHPUnit (Unit + Feature suites)
 php artisan test --filter=DomainRulesTest
+
+composer lint                                 # Pint, rewrites in place
+composer lint:test                            # Pint, report only
 ```
 
 Both suites pass. PHPUnit runs on MariaDB, not SQLite: the closure and the domain's CHECK constraints need it, so `php artisan test` needs an `altera_testing` database to exist (host and credentials from `.env`). It covers the domain rules, the node graph and both map props; nothing covers the importers yet. There are no model factories besides `UserFactory`: build fixtures with `tests/Support/WorldBuilder`.
 
-There is no linter configured. The Vite build does **not** catch undefined identifiers, so a deleted function with a surviving call site builds cleanly and throws at runtime. A one-off sweep catches it without adding a dependency:
+PHP is formatted with Pint (`pint.json`); there is no JavaScript linter configured. The Vite build does **not** catch undefined identifiers, so a deleted function with a surviving call site builds cleanly and throws at runtime. A one-off sweep catches it without adding a dependency:
 
 ```bash
 npx eslint@8 --no-eslintrc --no-ignore --ext .js,.jsx --parser-options=ecmaVersion:2023,sourceType:module,ecmaFeatures:{jsx:true} --env browser,es2021 --rule '{"no-undef":"error"}' resources/js
@@ -158,4 +161,3 @@ Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib
 - **Vitest is pinned to 0.34.** Later versions require Vite 5. `vitest.config.js` is kept separate from `vite.config.js` so the Laravel plugin is not loaded to run tests, and declares the `@` alias that plugin normally supplies.
 - **React 17**, not 18. No automatic batching outside React event handlers — D3 listeners calling `setState` are not batched.
 - **Vite HMR can serve a stale module** after an edit, and the browser console buffer survives reloads. When verifying a change in the browser, hard reload and confirm behaviour against the DOM rather than trusting the log.
-- **Line endings.** `core.autocrlf=true` with mixed CRLF/LF files means a file can show as modified in `git status` with an empty `git diff`. It stages as no change.
