@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A site about Altera, a fictional world. Its main feature is `/explore/globe`: a D3 orthographic globe of ~1,570 polities, rendered as SVG inside React, which can be coloured by different dimensions (federations, regions, languages, scripts) and drilled into for per-polity detail.
 
-Laravel 10 + Inertia + React 17, built with Vite 3. Client-rendered only — there is no Inertia SSR entry point. MariaDB, with `matanyadaev/laravel-eloquent-spatial` for polity geometry.
+Laravel 13 on PHP 8.5, with Inertia + React 17, built with Vite 3. Client-rendered only — there is no Inertia SSR entry point. MariaDB 11.8, with `matanyadaev/laravel-eloquent-spatial` for polity geometry. Locally, PHP comes from Laravel Herd and MariaDB from its own installer.
 
 The stock Laravel README carries no project-specific information.
 
@@ -22,14 +22,17 @@ npm run test:watch
 npx vitest run resources/js/lib/map           # one directory
 npx vitest run -t "refuses coarse geometry"   # one test by name
 
-php artisan test                              # PHPUnit (Unit + Feature suites)
-php artisan test --filter=DomainRulesTest
+composer test                                 # Pest (Unit + Feature suites)
+composer test -- --filter="kind table"        # one test by name
+vendor/bin/pest tests/Unit/Domain             # one directory
 
 composer lint                                 # Pint, rewrites in place
 composer lint:test                            # Pint, report only
 ```
 
-Both suites pass. PHPUnit runs on MariaDB, not SQLite: the closure and the domain's CHECK constraints need it, so `php artisan test` needs an `altera_testing` database to exist (host and credentials from `.env`). It covers the domain rules, the node graph and both map props; nothing covers the importers yet. There are no model factories besides `UserFactory`: build fixtures with `tests/Support/WorldBuilder`.
+Both suites pass. Pest runs on MariaDB, not SQLite: the closure and the domain's CHECK constraints need it, so the tests need an `altera_testing` database to exist (host and credentials from `.env`). They cover the domain rules, the node graph and both map props; nothing covers the importers yet. There are no model factories besides `UserFactory`: build fixtures with `tests/Support/WorldBuilder`.
+
+`tests/Pest.php` runs `Feature`, `Unit/Domain` and `Unit/Graph` in the application with `RefreshDatabase`; the rest of `tests/Unit` are plain tests that boot nothing. A test file's helpers are file-level functions, and every function in the suite shares one global namespace, so their names must be unique across files (`globeMap()`, `languoidNamed()`). Inside a helper, `test()` is the running test case. `tests/Unit/ArchTest.php` holds the architecture rules: models extend `App\Models\Model`, enums are string-backed, no debugging calls, `env()` only in `config/`.
 
 PHP is formatted with Pint (`pint.json`); there is no JavaScript linter configured. The Vite build does **not** catch undefined identifiers, so a deleted function with a surviving call site builds cleanly and throws at runtime. A one-off sweep catches it without adding a dependency:
 
@@ -66,6 +69,12 @@ php artisan remove:geometries
 `php artisan snapshot:map {dir}` writes the map and detail props of every drawn polity and a copy of the GeoJSON; `node tests/parity/normalize.mjs {snapshot} {out}` replaces ids by slugs and sorts, so two snapshots can be diffed. A full snapshot takes about 2½ minutes. Use it before and after a change to an importer or to the payloads.
 
 ## Architecture
+
+### Application structure
+
+The slim structure Laravel 11 introduced: `bootstrap/app.php` configures routing and middleware (it appends `HandleInertiaRequests` to the `web` group), `bootstrap/providers.php` lists the one provider, `AppServiceProvider`, which enforces the morph map and forbids lazy loading. There are no kernels and no exception handler; Artisan commands are discovered in `app/Console/Commands`.
+
+`config/` holds only what differs from the framework's defaults: the password reset table (`auth.php`), a file cache rather than a database one (`cache.php`), the `mariadb` connection as default (`database.php`) and a local disk that is not served (`filesystems.php`). Any other setting comes from `vendor/laravel/framework/config`, under the environment variable names Laravel uses there (`CACHE_STORE`, not `CACHE_DRIVER`).
 
 ### Domain model
 
@@ -106,7 +115,7 @@ Both props in `MapController` are closures:
 
 ```php
 'map' => fn () => $this->getMap($dimension),
-'polity' => fn () => (new PolityDetail())->build($politySlug),
+'polity' => fn () => (new PolityDetail)->build($politySlug),
 ```
 
 Selecting a polity requests `only: ["polity"]`, so the expensive map query is skipped entirely; `ExploreMapTest` asserts it. Making either prop a plain value would silently run both on every click. The frontend's `preserveState: true` also keeps the `Globe` component — and therefore the whole D3 scene and camera — alive across these visits.
@@ -158,6 +167,7 @@ Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib
 - **`updateOrCreate` keys are raw column names.** The first array goes into the `WHERE` as written, so camelCase keys fail in SQL even though the model is camelCased. Write through a relation (`$polity->geometries()->updateOrCreate(['resolution' => …], …)`) or use snake_case keys.
 - **The `names` collation ignores case, accents and trailing spaces.** Source files rely on it (`germany`, `He'Sapa`); `PolityDirectory` falls back to a collation query when an exact match fails.
 - **`Artisan::call` reuses command instances** within one process, as `import:world` does. A command must reset its state in `handle()`.
+- **`php artisan serve` drops environment variables set on the command line.** Herd's `php.ini` puts the environment into `$_ENV`, and `serve` passes only a short allowlist on to the PHP server it starts, so `DB_DATABASE=other php artisan serve` still serves the database named in `.env`. To override one, run PHP's server directly from `public/`: `php -S 127.0.0.1:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php`.
 - **Vitest is pinned to 0.34.** Later versions require Vite 5. `vitest.config.js` is kept separate from `vite.config.js` so the Laravel plugin is not loaded to run tests, and declares the `@` alias that plugin normally supplies.
 - **React 17**, not 18. No automatic batching outside React event handlers — D3 listeners calling `setState` are not batched.
 - **Vite HMR can serve a stale module** after an edit, and the browser console buffer survives reloads. When verifying a change in the browser, hard reload and confirm behaviour against the DOM rather than trusting the log.
