@@ -11,7 +11,7 @@
         "kirkbushell/eloquence": "^13.0",
         "laravel/framework": "^10.10",
         "laravel/tinker": "^2.8",
-        "matanyadaev/laravel-eloquent-spatial": "^3.2",
+        "matanyadaev/laravel-eloquent-spatial": "^4.8",
         "phpoffice/phpspreadsheet": "^1.29",
         "tightenco/ziggy": "^1.0"
     },
