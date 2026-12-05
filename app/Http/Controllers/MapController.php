@@ -28,7 +28,7 @@ class MapController extends BaseController
     {
         return Inertia::render('ExploreMap', [
             'map' => fn () => $this->getMap($dimension),
-            'polity' => fn () => (new PolityDetail())->build($politySlug),
+            'polity' => fn () => (new PolityDetail)->build($politySlug),
         ]);
     }
 

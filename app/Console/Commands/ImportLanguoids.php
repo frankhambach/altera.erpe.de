@@ -61,15 +61,15 @@ class ImportLanguoids extends Command
 
     public function handle(): int
     {
-        $this->languoids = new Collection();
-        $this->dialectLanguoids = new Collection();
-        $this->directory = new PolityDirectory();
+        $this->languoids = new Collection;
+        $this->dialectLanguoids = new Collection;
+        $this->directory = new PolityDirectory;
         $this->languoidSources = [];
         $this->nodesBySlug = [];
 
         $this->purgeDimension(Dimension::Languages);
 
-        $spreadsheet = (new Xlsx())->load($this->argument('spreadsheet'));
+        $spreadsheet = (new Xlsx)->load($this->argument('spreadsheet'));
 
         if ($this->option('dialects')) {
             $this->readDialectLanguoids($this->option('dialects'));
@@ -82,7 +82,7 @@ class ImportLanguoids extends Command
         $this->consolidateLanguoids($this->languoids->where(fn ($languoid) => $languoid->parents()->count() == 0)->sortBy('name'));
         $this->readFamilyLanguoids($spreadsheet);
 
-        (new NodeGraph())->rebuild(Dimension::Languages);
+        (new NodeGraph)->rebuild(Dimension::Languages);
         $this->warnAboutIsolates();
         $this->populateLanguoidFamilyNarratives();
 
@@ -508,7 +508,7 @@ class ImportLanguoids extends Command
     private function mergeMultilanguoidSources(MultiLanguoid $languoid, MultiLanguoidSource $source, MultiLanguoidSource|Collection $otherSources): void
     {
         if ($otherSources instanceof MultiLanguoidSource) {
-            $collection = new Collection();
+            $collection = new Collection;
             $collection->push($otherSources);
             $otherSources = $collection;
         }
@@ -605,7 +605,7 @@ class ImportLanguoids extends Command
 
     private function readDialectLanguoids(string $fileName)
     {
-        $dialectSheet = (new Xlsx())->load($fileName)->getSheet(0);
+        $dialectSheet = (new Xlsx)->load($fileName)->getSheet(0);
         $maxRowIndex = $dialectSheet->getHighestRow();
         for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {
             $dialectLanguoid = new MultiLanguoid(['name' => NameNormalizer::trim($dialectSheet->getCell([3, $rowIndex])->getValue())]);

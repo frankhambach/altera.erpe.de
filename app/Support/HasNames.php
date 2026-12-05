@@ -20,7 +20,7 @@ trait HasNames
 {
     /**
      * @return array{prefix: ?string, noun: string, adjective: ?string}|null
-     *   null when there is no demonym in `$in`
+     *                                                                       null when there is no demonym in `$in`
      */
     public function demonym(?Languoid $in = null): ?array
     {

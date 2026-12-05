@@ -31,7 +31,7 @@ class DomainRulesTest extends TestCase
     {
         parent::setUp();
 
-        $this->world = new WorldBuilder();
+        $this->world = new WorldBuilder;
         $this->world->region('Kalmar')->area('Isles');
     }
 

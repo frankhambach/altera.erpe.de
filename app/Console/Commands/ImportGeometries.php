@@ -27,7 +27,7 @@ class ImportGeometries extends Command
     {
         $resolution = Resolution::from($this->option('resolution') ?? 'high');
 
-        $directory = new PolityDirectory();
+        $directory = new PolityDirectory;
         $read = [];
         foreach ($this->argument('geoJson') as $fileName) {
             $this->readGeoJson($directory, File::get($fileName), $resolution, $read);

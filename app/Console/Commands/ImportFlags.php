@@ -32,8 +32,8 @@ class ImportFlags extends Command
         File::deleteDirectory($destinationDirectory);
         File::ensureDirectoryExists($destinationDirectory);
 
-        $directory = new PolityDirectory();
-        $sheet = (new Xlsx())->load($this->argument('spreadsheet'))->getSheetByName('Countries');
+        $directory = new PolityDirectory;
+        $sheet = (new Xlsx)->load($this->argument('spreadsheet'))->getSheetByName('Countries');
 
         $maxRowIndex = $sheet->getHighestRow();
         for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {

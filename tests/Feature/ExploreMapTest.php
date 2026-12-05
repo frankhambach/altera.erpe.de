@@ -37,7 +37,7 @@ class ExploreMapTest extends TestCase
         parent::setUp();
         $this->withoutVite();
 
-        $world = new WorldBuilder();
+        $world = new WorldBuilder;
 
         $north = $world->group('North', color: 'aa0000');
         $northish = $world->group('Northish', [$north]);

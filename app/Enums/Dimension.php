@@ -31,7 +31,7 @@ enum Dimension: string
 
     /**
      * @return NodeLevel[] the levels a polity may be assigned: a polity speaks a
-     * language, not a family, and follows a sect, not a religion
+     *                     language, not a family, and follows a sect, not a religion
      */
     public function assignableLevels(): array
     {

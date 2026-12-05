@@ -9,6 +9,4 @@ use RuntimeException;
  * a codependency inside a confederation. Raised by model hooks so that an
  * import with bad data fails at the offending row.
  */
-class DomainRuleViolation extends RuntimeException
-{
-}
+class DomainRuleViolation extends RuntimeException {}
