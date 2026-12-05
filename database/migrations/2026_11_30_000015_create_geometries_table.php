@@ -36,7 +36,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('polity_id')->constrained()->cascadeOnDelete();
             $table->string('resolution', 16);
-            $table->multiPolygon('geometry');
+            $table->geometry('geometry', subtype: 'multipolygon', srid: 4326);
             $table->timestamps();
 
             $table->unique(['polity_id', 'resolution']);
