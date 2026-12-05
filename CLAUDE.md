@@ -115,7 +115,7 @@ The URL stays `/explore/country/{slug}` for every kind of polity; only the ident
 
 ### camelCase props, snake_case columns
 
-Eloquent models extend `App\Models\Model`, which uses Eloquence's `CamelCasing`. Attributes are accessed and serialised in camelCase (`parentId`, `areaKm2`, `grammaticalNumber`) while the columns stay snake_case. Raw `DB::table()` queries, which `DimensionMap` uses for speed, bypass this — hence the manual `'subGroups' => ...` keys there.
+Eloquent models extend `App\Models\Model`, which uses Eloquence's `HasCamelCasing`. Attributes are accessed and serialised in camelCase (`parentId`, `areaKm2`, `grammaticalNumber`) while the columns stay snake_case. Raw `DB::table()` queries, which `DimensionMap` uses for speed, bypass this — hence the manual `'subGroups' => ...` keys there.
 
 ### The map frontend: three owners, one DOM
 

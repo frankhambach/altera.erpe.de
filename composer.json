@@ -8,7 +8,7 @@
         "php": "^8.1",
         "guzzlehttp/guzzle": "^7.8",
         "inertiajs/inertia-laravel": "^0.6.3",
-        "kirkbushell/eloquence": "^10.0",
+        "kirkbushell/eloquence": "^13.0",
         "laravel/framework": "^10.10",
         "laravel/tinker": "^2.8",
         "matanyadaev/laravel-eloquent-spatial": "^3.2",

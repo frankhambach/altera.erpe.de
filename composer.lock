@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "fc6f13d0f42cdab524039a79f93dbef3",
+    "content-hash": "71d222aa5f85ec63ac3fc73c411a9aef",
     "packages": [
         {
             "name": "brick/math",
@@ -1038,6 +1038,55 @@
             "time": "2023-08-27T10:19:19+00:00"
         },
         {
+            "name": "hanneskod/classtools",
+            "version": "0.1.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/hanneskod/classtools.git",
+                "reference": "2be9c06ee966e89770258dd01878b329180ff847"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/hanneskod/classtools/zipball/2be9c06ee966e89770258dd01878b329180ff847",
+                "reference": "2be9c06ee966e89770258dd01878b329180ff847",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=5.3.0"
+            },
+            "require-dev": {
+                "hanneskod/exemplify": "dev-master@dev",
+                "phpunit/phpunit": "*"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "hanneskod\\classtools\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "WTFPL"
+            ],
+            "authors": [
+                {
+                    "name": "Hannes Forsgård",
+                    "email": "hannes.forsgard@fripost.org"
+                }
+            ],
+            "description": "Iterate over classes found in filesystem",
+            "homepage": "https://github.com/hanneskod/classtools",
+            "keywords": [
+                "class iterator",
+                "class minimizer"
+            ],
+            "support": {
+                "issues": "https://github.com/hanneskod/classtools/issues",
+                "source": "https://github.com/hanneskod/classtools/tree/master"
+            },
+            "time": "2014-05-15T12:17:49+00:00"
+        },
+        {
             "name": "hashids/hashids",
             "version": "4.1.0",
             "source": {
@@ -1181,32 +1230,41 @@
         },
         {
             "name": "kirkbushell/eloquence",
-            "version": "10.0.0",
+            "version": "13.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/kirkbushell/eloquence.git",
-                "reference": "ca0306abea9f89115f4026ce0c857028aef9a222"
+                "reference": "fc7ec78426f1bc58167e63aebe873c12405a1490"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/kirkbushell/eloquence/zipball/ca0306abea9f89115f4026ce0c857028aef9a222",
-                "reference": "ca0306abea9f89115f4026ce0c857028aef9a222",
+                "url": "https://api.github.com/repos/kirkbushell/eloquence/zipball/fc7ec78426f1bc58167e63aebe873c12405a1490",
+                "reference": "fc7ec78426f1bc58167e63aebe873c12405a1490",
                 "shasum": ""
             },
             "require": {
-                "hashids/hashids": "^4.1",
-                "illuminate/database": "^10.0",
-                "illuminate/support": "^10.0",
+                "hanneskod/classtools": "^0.1.0",
+                "hashids/hashids": "^4.1||^5.0",
+                "illuminate/database": "^10.0||^11.0||^12.0||^13.0",
+                "illuminate/support": "^10.0||^11.0||^12.0||^13.0",
                 "php": "^8.1",
-                "ramsey/uuid": "^4.7"
+                "symfony/finder": "^6.3||^7.0"
             },
             "require-dev": {
-                "illuminate/events": "^10.0",
+                "friendsofphp/php-cs-fixer": "^3.48",
+                "illuminate/events": "^10.0||^12.0||^13.0",
                 "mockery/mockery": "^1.4.4",
-                "orchestra/testbench": "^8.0",
-                "phpunit/phpunit": "^9.5.10"
+                "orchestra/testbench": "^8.0||^10.0",
+                "phpunit/phpunit": "^9.5.10||^11.5.3"
             },
             "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Eloquence\\EloquenceServiceProvider"
+                    ]
+                }
+            },
             "autoload": {
                 "psr-4": {
                     "Tests\\": "tests/",
@@ -1222,19 +1280,23 @@
             ],
             "description": "A set of extensions adding additional functionality and consistency to Laravel's awesome Eloquent library.",
             "keywords": [
+                "aggregates",
+                "cache",
                 "camel",
                 "camelcase",
                 "case",
+                "count",
                 "eloquent",
                 "laravel",
                 "snake",
-                "snake_case"
+                "snake_case",
+                "sum"
             ],
             "support": {
                 "issues": "https://github.com/kirkbushell/eloquence/issues",
-                "source": "https://github.com/kirkbushell/eloquence/tree/10.0.0"
+                "source": "https://github.com/kirkbushell/eloquence/tree/13.0.0"
             },
-            "time": "2023-06-12T04:21:17+00:00"
+            "time": "2026-06-16T04:17:16+00:00"
         },
         {
             "name": "laravel/framework",
