@@ -1,68 +1,54 @@
 <?php
 
-namespace Tests\Unit\Import;
-
 use App\Support\Import\NameNormalizer;
-use PHPUnit\Framework\TestCase;
 
-/**
- * One case per rule. Each source file writes names its own way, so the rules
- * differ on purpose.
- */
-class NameNormalizerTest extends TestCase
-{
-    public function test_a_country_loses_its_note_article_and_plus(): void
-    {
-        $this->assertSame('Pescadores', NameNormalizer::country('The Pescadores (Islands)+'));
-        $this->assertSame('Navarre', NameNormalizer::country('Navarre+'));
-        $this->assertSame('Navarre', NameNormalizer::country('Navarre'));
-    }
+// One case per rule. Each source file writes names its own way, so the rules
+// differ on purpose.
 
-    public function test_a_culture_loses_its_note_and_article_but_keeps_a_plus(): void
-    {
-        $this->assertSame('Pescadores', NameNormalizer::culture('the Pescadores (Islands)'));
-        $this->assertSame('Navarre+', NameNormalizer::culture('Navarre+'));
-    }
+test('a country loses its note, article and plus', function () {
+    expect(NameNormalizer::country('The Pescadores (Islands)+'))->toBe('Pescadores')
+        ->and(NameNormalizer::country('Navarre+'))->toBe('Navarre')
+        ->and(NameNormalizer::country('Navarre'))->toBe('Navarre');
+});
 
-    public function test_a_feature_id_loses_its_plus_and_its_piece_number(): void
-    {
-        $this->assertSame('Navarre', NameNormalizer::feature('Navarre+'));
-        $this->assertSame('Martinique', NameNormalizer::feature('Martinique(2)'));
-        $this->assertSame('Martinique', NameNormalizer::feature('Martinique (2)'), 'No space is left behind.');
-        $this->assertSame('Navarre', NameNormalizer::feature('Navarre+ (2)'));
-    }
+test('a culture loses its note and article but keeps a plus', function () {
+    expect(NameNormalizer::culture('the Pescadores (Islands)'))->toBe('Pescadores')
+        ->and(NameNormalizer::culture('Navarre+'))->toBe('Navarre+');
+});
 
-    public function test_a_flag_name_loses_its_suffix(): void
-    {
-        $this->assertSame('Andamana', NameNormalizer::flag('Andamana (SON)'));
-        $this->assertSame('Chernobyl', NameNormalizer::flag('Chernobyl ZOA (SON)'));
-        $this->assertSame('Mammoth Is.', NameNormalizer::flag('Mammoth Is. (SON)'));
-        $this->assertSame('Navarre', NameNormalizer::flag('Navarre (Old)'));
-        $this->assertSame('Navarre', NameNormalizer::flag('Navarre'));
-    }
+test('a feature id loses its plus and its piece number', function () {
+    expect(NameNormalizer::feature('Navarre+'))->toBe('Navarre')
+        ->and(NameNormalizer::feature('Martinique(2)'))->toBe('Martinique')
+        ->and(NameNormalizer::feature('Martinique (2)'))->toBe('Martinique', 'No space is left behind.')
+        ->and(NameNormalizer::feature('Navarre+ (2)'))->toBe('Navarre');
+});
 
-    public function test_an_area_loses_its_compass_prefix(): void
-    {
-        $this->assertSame('Anglia', NameNormalizer::area('East Anglia'));
-        $this->assertSame('Anglia', NameNormalizer::area('West Anglia'));
-        $this->assertSame('Dakota', NameNormalizer::area('North Dakota'));
-        $this->assertSame('Dakota', NameNormalizer::area('South Dakota'));
-        $this->assertSame('Eastland', NameNormalizer::area('Eastland'));
-    }
+test('a flag name loses its suffix', function () {
+    expect(NameNormalizer::flag('Andamana (SON)'))->toBe('Andamana')
+        ->and(NameNormalizer::flag('Chernobyl ZOA (SON)'))->toBe('Chernobyl')
+        ->and(NameNormalizer::flag('Mammoth Is. (SON)'))->toBe('Mammoth Is.')
+        ->and(NameNormalizer::flag('Navarre (Old)'))->toBe('Navarre')
+        ->and(NameNormalizer::flag('Navarre'))->toBe('Navarre');
+});
 
-    public function test_trim_keeps_characters_that_share_a_byte_with_a_non_breaking_space(): void
-    {
-        // "à" is C3 A0 and "¿" is C2 BF: each shares a byte with U+00A0
-        // (C2 A0), which a byte-wise trim would take apart.
-        $this->assertSame('Bogotà', NameNormalizer::trim("Bogotà\u{a0}"));
-        $this->assertSame('¿Qué?', NameNormalizer::trim(' ¿Qué?'));
-        $this->assertSame("\u{a0}", mb_substr(NameNormalizer::trim("x\u{a0}y"), 1, 1), 'Inner spaces stay.');
-    }
+test('an area loses its compass prefix', function () {
+    expect(NameNormalizer::area('East Anglia'))->toBe('Anglia')
+        ->and(NameNormalizer::area('West Anglia'))->toBe('Anglia')
+        ->and(NameNormalizer::area('North Dakota'))->toBe('Dakota')
+        ->and(NameNormalizer::area('South Dakota'))->toBe('Dakota')
+        ->and(NameNormalizer::area('Eastland'))->toBe('Eastland');
+});
 
-    public function test_trim_removes_non_breaking_spaces(): void
-    {
-        $this->assertSame('Navarre', NameNormalizer::trim("\u{a0} Navarre\t\u{a0}"));
-        $this->assertSame('', NameNormalizer::trim(null));
-        $this->assertSame('12', NameNormalizer::trim(12));
-    }
-}
+test('trim keeps characters that share a byte with a non-breaking space', function () {
+    // "à" is C3 A0 and "¿" is C2 BF: each shares a byte with U+00A0
+    // (C2 A0), which a byte-wise trim would take apart.
+    expect(NameNormalizer::trim("Bogotà\u{a0}"))->toBe('Bogotà')
+        ->and(NameNormalizer::trim(' ¿Qué?'))->toBe('¿Qué?')
+        ->and(mb_substr(NameNormalizer::trim("x\u{a0}y"), 1, 1))->toBe("\u{a0}", 'Inner spaces stay.');
+});
+
+test('trim removes non-breaking spaces', function () {
+    expect(NameNormalizer::trim("\u{a0} Navarre\t\u{a0}"))->toBe('Navarre')
+        ->and(NameNormalizer::trim(null))->toBe('')
+        ->and(NameNormalizer::trim(12))->toBe('12');
+});

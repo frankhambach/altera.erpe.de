@@ -21,7 +21,7 @@
     <php>
         <env name="APP_ENV" value="testing"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
-        <env name="CACHE_DRIVER" value="array"/>
+        <env name="CACHE_STORE" value="array"/>
         <!-- The domain schema relies on MySQL/MariaDB features that SQLite lacks:
              generated columns in unique indexes, composite foreign keys and
              CHECK constraints. Host and credentials come from .env. -->
