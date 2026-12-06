@@ -1,4 +1,10 @@
-import pSBC from 'shade-blend-color';
+import shadeBlendColor from 'shade-blend-color';
+
+// The package is CommonJS and puts its function on `exports.default`. In an
+// ES module package, a default import of CommonJS is the whole
+// `module.exports`, as in Node, so the function sits one level down.
+// Bundlers that still honour `__esModule` hand over the function itself.
+const pSBC = shadeBlendColor.default ?? shadeBlendColor;
 
 /** Fill of a polity that is not currently highlighted. */
 export const DEFAULT_POLITY_COLOR = '#EBF3F9';
