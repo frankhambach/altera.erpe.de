@@ -25,8 +25,7 @@
     },
     "dependencies": {
         "@inertiajs/react": "^3.11.0",
-        "@turf/rewind": "^7.1.0",
-        "d3": "^7.9.0",
+        "d3": "^7.9.2",
         "shade-blend-color": "^1.0.0"
     }
 }
