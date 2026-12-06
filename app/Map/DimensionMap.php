@@ -251,7 +251,7 @@ class DimensionMap
      *
      * @param  (Closure(Collection, Collection): array{Collection, Collection})|null  $decorate
      */
-    private function taxonomy(Dimension $dimension, Closure $decorate = null): array
+    private function taxonomy(Dimension $dimension, ?Closure $decorate = null): array
     {
         // Plain arrays from here on: grouping a few thousand rows with
         // collections costs more than the queries.

@@ -398,7 +398,7 @@ every kind of polity.
 
 **camelCase attributes, snake_case columns.** Models extend
 [`App\Models\Model`](app/Models/Model.php), which uses Eloquence's
-`CamelCasing`: `parentId`, `areaKm2`, `grammaticalNumber` in PHP and in JSON;
+`HasCamelCasing`: `parentId`, `areaKm2`, `grammaticalNumber` in PHP and in JSON;
 `parent_id`, `area_km2`, `grammatical_number` in MySQL. Raw `DB::table()`
 queries bypass this entirely, which is why `DimensionMap` spells its output
 keys by hand.

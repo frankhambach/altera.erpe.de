@@ -24,6 +24,7 @@ enum PolityKind: string
 
     /** Federal sovereignty: a union of non-sovereign codependencies. */
     case Federation = 'federation';
+
     /** Unitary sovereignty: a fully sovereign state governed as one piece. */
     case Independency = 'independency';
 

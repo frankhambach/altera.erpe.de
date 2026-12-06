@@ -9,6 +9,7 @@ enum AssignmentRole: string
      * so its language never colours the map; the members' own languages do.
      */
     case LinguaFranca = 'lingua_franca';
+
     /** The polity's own value: the language spoken there, the script written. */
     case Primary = 'primary';
 }

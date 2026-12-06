@@ -16,7 +16,7 @@ use Inertia\Response;
  */
 class MapController extends BaseController
 {
-    public function map(string $dimension = null): Response
+    public function map(?string $dimension = null): Response
     {
         return Inertia::render('ExploreMap', [
             'map' => fn () => $this->getMap($dimension),
@@ -24,11 +24,11 @@ class MapController extends BaseController
         ]);
     }
 
-    public function polity(string $politySlug, string $dimension = null): Response
+    public function polity(string $politySlug, ?string $dimension = null): Response
     {
         return Inertia::render('ExploreMap', [
             'map' => fn () => $this->getMap($dimension),
-            'polity' => fn () => (new PolityDetail())->build($politySlug),
+            'polity' => fn () => (new PolityDetail)->build($politySlug),
         ]);
     }
 

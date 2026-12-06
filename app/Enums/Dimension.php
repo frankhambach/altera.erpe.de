@@ -21,17 +21,17 @@ use LogicException;
 enum Dimension: string
 {
     case Epidoxies = 'epidoxies';
+
     /** Membership in a federation or confederation; the globe's default view. */
     case Federations = 'federations';
     case Languages = 'languages';
-
     case Regions = 'regions';
     case Religions = 'religions';
     case Scripts = 'scripts';
 
     /**
      * @return NodeLevel[] the levels a polity may be assigned: a polity speaks a
-     * language, not a family, and follows a sect, not a religion
+     *                     language, not a family, and follows a sect, not a religion
      */
     public function assignableLevels(): array
     {

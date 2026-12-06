@@ -36,12 +36,12 @@ class ImportScripts extends Command
     {
         $this->purgeDimension(Dimension::Scripts);
 
-        $spreadsheet = (new Xlsx())->load($this->argument('spreadsheet'));
+        $spreadsheet = (new Xlsx)->load($this->argument('spreadsheet'));
 
         $scripts = $this->readScripts($spreadsheet->getSheetByName('Pantographia'));
         $this->readAssignments($spreadsheet->getSheetByName('Gaia Polyglotta'), $scripts);
 
-        (new NodeGraph())->rebuild(Dimension::Scripts);
+        (new NodeGraph)->rebuild(Dimension::Scripts);
 
         return Command::SUCCESS;
     }
@@ -49,7 +49,7 @@ class ImportScripts extends Command
     /** @param  array<string, Script>  $scripts  by name */
     private function readAssignments(Worksheet $sheet, array $scripts): void
     {
-        $directory = new PolityDirectory();
+        $directory = new PolityDirectory;
 
         $maxRowIndex = $sheet->getHighestRow();
         for ($rowIndex = 4; $rowIndex <= $maxRowIndex; $rowIndex++) {

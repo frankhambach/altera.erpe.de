@@ -46,8 +46,8 @@ class ImportReligions extends Command
         $this->purgeDimension(Dimension::Religions);
         $this->purgeDimension(Dimension::Epidoxies);
 
-        $directory = new PolityDirectory();
-        $sheet = (new Xlsx())->load($this->argument('spreadsheet'))->getSheetByName('Columns of the World');
+        $directory = new PolityDirectory;
+        $sheet = (new Xlsx)->load($this->argument('spreadsheet'))->getSheetByName('Columns of the World');
 
         $maxRowIndex = $sheet->getHighestRow();
         for ($rowIndex = 4; $rowIndex <= $maxRowIndex; $rowIndex++) {
@@ -79,8 +79,8 @@ class ImportReligions extends Command
             }
         }
 
-        (new NodeGraph())->rebuild(Dimension::Religions);
-        (new NodeGraph())->rebuild(Dimension::Epidoxies);
+        (new NodeGraph)->rebuild(Dimension::Religions);
+        (new NodeGraph)->rebuild(Dimension::Epidoxies);
 
         return Command::SUCCESS;
     }

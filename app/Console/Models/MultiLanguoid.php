@@ -15,8 +15,8 @@ class MultiLanguoid extends Model
 
     public function __construct(array $attributes = [])
     {
-        $this->parents = new Collection();
-        $this->sources = new Collection();
+        $this->parents = new Collection;
+        $this->sources = new Collection;
         parent::__construct($attributes);
     }
 

@@ -57,7 +57,7 @@ class ImportPolities extends Command
     {
         $this->reset();
 
-        $spreadsheet = (new Xlsx())->load($this->argument('spreadsheet'));
+        $spreadsheet = (new Xlsx)->load($this->argument('spreadsheet'));
 
         $this->readReferences($spreadsheet->getSheetByName('GeoRef'));
         $this->readGeoscheme($spreadsheet->getSheetByName('Geography Raw'));
@@ -121,11 +121,11 @@ class ImportPolities extends Command
 
     private function readGeoscheme(Worksheet $sheet): void
     {
-        $landmasses = new Collection();
-        $continents = new Collection();
-        $quarters = new Collection();
-        $this->regions = new Collection();
-        $this->areas = new Collection();
+        $landmasses = new Collection;
+        $continents = new Collection;
+        $quarters = new Collection;
+        $this->regions = new Collection;
+        $this->areas = new Collection;
 
         $maxRowIndex = $sheet->getHighestRow();
         for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {
@@ -163,9 +163,9 @@ class ImportPolities extends Command
 
     private function readOfficialNames(string $fileName): void
     {
-        $directory = new PolityDirectory();
+        $directory = new PolityDirectory;
 
-        $sheet = (new Xlsx())->load($fileName)->getSheet(0);
+        $sheet = (new Xlsx)->load($fileName)->getSheet(0);
         $maxRowIndex = $sheet->getHighestRow();
         for ($rowIndex = 1; $rowIndex <= $maxRowIndex; $rowIndex++) {
             $name = $sheet->getCell([1, $rowIndex])->getValue();
@@ -188,9 +188,9 @@ class ImportPolities extends Command
     private function readPolities(Worksheet $sheet): void
     {
         /** @var Collection<string, Polity> $federations */
-        $federations = new Collection();
+        $federations = new Collection;
         /** @var Collection<string, Polity> $topLevel federations and unitary polities */
-        $topLevel = new Collection();
+        $topLevel = new Collection;
         /** @var array<string, array> $unionDemonyms */
         $unionDemonyms = [];
 
@@ -321,7 +321,7 @@ class ImportPolities extends Command
     /** The reference sheet: one row per atomic polity. */
     private function readReferences(Worksheet $sheet): void
     {
-        $this->references = new Collection();
+        $this->references = new Collection;
 
         $maxRowIndex = $sheet->getHighestRow();
         for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {
@@ -350,7 +350,7 @@ class ImportPolities extends Command
             ->where('named_type', 'region')->where('kind', NameKind::Short->value)->whereNull('languoid_id')
             ->pluck('named_id', 'text');
 
-        $sheet = (new Xlsx())->load($fileName)->getSheet(0);
+        $sheet = (new Xlsx)->load($fileName)->getSheet(0);
         $maxRowIndex = $sheet->getHighestRow();
         for ($rowIndex = 2; $rowIndex <= $maxRowIndex; $rowIndex++) {
             $regionId = $regionIds[$sheet->getCell([1, $rowIndex])->getValue()] ?? null;

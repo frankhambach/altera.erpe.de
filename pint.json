@@ -1,6 +1,15 @@
 {
     "preset": "laravel",
     "rules": {
+        "class_attributes_separation": {
+            "elements": {
+                "case": "only_if_meta",
+                "const": "one",
+                "method": "one",
+                "property": "one",
+                "trait_import": "none"
+            }
+        },
         "ordered_class_elements": {
             "sort_algorithm": "alpha"
         }
