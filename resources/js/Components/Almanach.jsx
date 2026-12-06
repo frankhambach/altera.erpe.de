@@ -2,7 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from "react";
 import './Almanach.css';
 import LanguageSourcesSection from "@/Components/LanguageSourcesSection";
 import ScriptSourcesSection from "@/Components/ScriptSourcesSection";
-import {Link} from "@inertiajs/inertia-react";
+import {Link} from "@inertiajs/react";
 
 export default function Almanach({ polity, selectPolity, getPolityUrl }) {
 

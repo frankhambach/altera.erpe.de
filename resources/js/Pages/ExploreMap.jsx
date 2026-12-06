@@ -1,5 +1,5 @@
 import {useEffect, useMemo} from 'react';
-import {Head} from '@inertiajs/inertia-react';
+import {Head} from '@inertiajs/react';
 import './ExploreMap.css';
 import Globe from "@/Components/Globe";
 import {buildGroupStyles} from '@/lib/map/styles/groupStyles';
