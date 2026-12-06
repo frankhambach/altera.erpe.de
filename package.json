@@ -25,7 +25,7 @@
         "vitest": "^5.1.2"
     },
     "dependencies": {
-        "@inertiajs/react": "^2.3.29",
+        "@inertiajs/react": "^3.11.0",
         "@turf/rewind": "^7.1.0",
         "d3": "^7.9.0",
         "shade-blend-color": "^1.0.0"
