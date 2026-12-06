@@ -209,6 +209,7 @@ export default function LanguageSourcesSection({ languoid }) {
                     on Wikipedia</a></p>}
         </div>
         <table>
+            <tbody>
             <tr>
                 <th>Status</th>
                 <td className={"value"}>
@@ -253,6 +254,7 @@ export default function LanguageSourcesSection({ languoid }) {
                     <a href={endangeredLanguagesUrl} target="_blank"
                        rel="noopener noreferrer">{endangeredLanguagesId}</a> : endangeredLanguagesId)}</td>
             </tr> : null)}
+            </tbody>
         </table>
     </div>
 }
