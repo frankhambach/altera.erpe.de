@@ -1,3 +1,34 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@plugin '@tailwindcss/forms';
+
+/* Sources are detected automatically, but Blade views are named here so the
+   classes in app.blade.php never depend on that detection. */
+@source '../views';
+
+@theme {
+    --font-sans:
+        Nunito, ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
+        'Noto Color Emoji';
+}
+
+/*
+ * Version 4 changed two preflight defaults that the pages, the map's controls
+ * included, were drawn with. Keep the version 3 look until a design pass
+ * decides otherwise: borders default to gray-200 rather than currentColor, and
+ * buttons show a pointer.
+ */
+@layer base {
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--color-gray-200, currentcolor);
+    }
+
+    button:not(:disabled),
+    [role='button']:not(:disabled) {
+        cursor: pointer;
+    }
+}

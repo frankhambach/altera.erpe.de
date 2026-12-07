@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A site about Altera, a fictional world. Its main feature is `/explore/globe`: a D3 orthographic globe of ~1,570 polities, rendered as SVG inside React, which can be coloured by different dimensions (federations, regions, languages, scripts) and drilled into for per-polity detail.
 
-Laravel 13 on PHP 8.5, with Inertia + React 17, built with Vite 3. Client-rendered only — there is no Inertia SSR entry point. MariaDB 11.8, with `matanyadaev/laravel-eloquent-spatial` for polity geometry. Locally, PHP comes from Laravel Herd and MariaDB from its own installer.
+Laravel 13 on PHP 8.5, with Inertia 3 + React 19, built with Vite 8 into `public/build`. Laravel resolves assets through `public/build/manifest.json`, and Inertia hashes the same file into its asset version, so a deployment must ship it. Tailwind 4 is configured in `resources/css/app.css`; there is no Tailwind or PostCSS config file. Client-rendered only — there is no Inertia SSR entry point. MariaDB 11.8, with `matanyadaev/laravel-eloquent-spatial` for polity geometry. Locally, PHP comes from Laravel Herd and MariaDB from its own installer.
 
 The stock Laravel README carries no project-specific information.
 
@@ -31,6 +31,8 @@ composer lint:test                            # Pint, report only
 ```
 
 Both suites pass. Pest runs on MariaDB, not SQLite: the closure and the domain's CHECK constraints need it, so the tests need an `altera_testing` database to exist (host and credentials from `.env`). They cover the domain rules, the node graph and both map props; nothing covers the importers yet. There are no model factories besides `UserFactory`: build fixtures with `tests/Support/WorldBuilder`.
+
+Vitest has two projects. Most of the client is pure and runs under `node`; files named `*.dom.test.js` run under `jsdom`. `vitest.config.js` is kept separate from `vite.config.js` so the Laravel plugin is not loaded to run tests, and declares the `@` alias that plugin normally supplies. It also sets `deps.interopDefault: false`, so a default import of a CommonJS package is the whole `module.exports`, as in the build (see `lib/map/styles/colors.js`).
 
 `tests/Pest.php` runs `Feature`, `Unit/Domain` and `Unit/Graph` in the application with `RefreshDatabase`; the rest of `tests/Unit` are plain tests that boot nothing. A test file's helpers are file-level functions, and every function in the suite shares one global namespace, so their names must be unique across files (`globeMap()`, `languoidNamed()`). Inside a helper, `test()` is the running test case. `tests/Unit/ArchTest.php` holds the architecture rules: models extend `App\Models\Model`, enums are string-backed, no debugging calls, `env()` only in `config/`.
 
@@ -151,7 +153,7 @@ Highlighting is then one class mutation: polity paths carry `g<id>`/`sg<id>` cla
 
 ### Geometry loading and culling
 
-`hooks/useFeatures.js` requests the low- and medium-resolution files in parallel. Responses can arrive in either order, so a resolution gate only ever lets *finer* geometry through — otherwise the smaller coarse file routinely wins on a warm cache and the globe stays blocky. Features and their bounding caps live in one piece of state; React 17 does not batch updates from promise callbacks, so two setters would render once with mismatched data.
+`hooks/useFeatures.js` requests the low- and medium-resolution files in parallel. Responses can arrive in either order, so a resolution gate only ever lets *finer* geometry through — otherwise the smaller coarse file routinely wins on a warm cache and the globe stays blocky. Features and their bounding caps live in one piece of state, so the pairing is a property of the data rather than of when React batches two setters.
 
 Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib/globe/culling.js` rejects most of the world with a dot product, which is what makes redrawing at 60fps affordable. Labels are culled with an extra margin so they do not appear distorted on the rim.
 
@@ -168,6 +170,4 @@ Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib
 - **The `names` collation ignores case, accents and trailing spaces.** Source files rely on it (`germany`, `He'Sapa`); `PolityDirectory` falls back to a collation query when an exact match fails.
 - **`Artisan::call` reuses command instances** within one process, as `import:world` does. A command must reset its state in `handle()`.
 - **`php artisan serve` drops environment variables set on the command line.** Herd's `php.ini` puts the environment into `$_ENV`, and `serve` passes only a short allowlist on to the PHP server it starts, so `DB_DATABASE=other php artisan serve` still serves the database named in `.env`. To override one, run PHP's server directly from `public/`: `php -S 127.0.0.1:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php`.
-- **Vitest is pinned to 0.34.** Later versions require Vite 5. `vitest.config.js` is kept separate from `vite.config.js` so the Laravel plugin is not loaded to run tests, and declares the `@` alias that plugin normally supplies.
-- **React 17**, not 18. No automatic batching outside React event handlers — D3 listeners calling `setState` are not batched.
 - **Vite HMR can serve a stale module** after an edit, and the browser console buffer survives reloads. When verifying a change in the browser, hard reload and confirm behaviour against the DOM rather than trusting the log.

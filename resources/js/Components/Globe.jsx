@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
 import * as d3 from "d3";
 import Tooltip from "@/Components/Tooltip";
-import {Inertia} from "@inertiajs/inertia";
+import {router} from "@inertiajs/react";
 import Almanach from "@/Components/Almanach";
 import MapControls from "@/Components/MapControls";
 import PolityLookup from "@/Components/PolityLookup";
@@ -284,13 +284,13 @@ export default function Globe({ dimension, polities, groups, polity }) {
         const url = currentPolitySlug ? polityUrl(currentPolitySlug, next) : globeUrl(next);
 
         // Use Inertia to visit the new URL without full page reload and preserve component state
-        Inertia.get(url, {}, { preserveState: true, preserveScroll: true });
+        router.get(url, {}, { preserveState: true, preserveScroll: true });
     }
 
     function selectPolity(slug) {
         containerRef.current.style.height = currentPolitySlug ? `${PANEL_OPEN_HEIGHT}vh` : `${PANEL_CLOSED_HEIGHT}vh`;
         setCurrentPolitySlug(slug);
-        Inertia.get(getPolityUrl(slug), {}, { preserveState: true, preserveScroll: true, only: ["polity"] });
+        router.get(getPolityUrl(slug), {}, { preserveState: true, preserveScroll: true, only: ["polity"] });
     }
 
     function getPolityUrl(slug) {
@@ -300,7 +300,7 @@ export default function Globe({ dimension, polities, groups, polity }) {
     function handleExpand(event) {
         containerRef.current.style.height = `${PANEL_OPEN_HEIGHT}vh`;
         setCurrentPolitySlug('');
-        Inertia.get(globeUrl(currentDimension), {}, { preserveState: true, preserveScroll: true, only: ["polity"] });
+        router.get(globeUrl(currentDimension), {}, { preserveState: true, preserveScroll: true, only: ["polity"] });
     }
 
     return (

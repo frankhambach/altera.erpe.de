@@ -30,10 +30,12 @@ export default function ScriptSourcesSection({ script }) {
                     on Wikipedia</a></p>}
         </div>
         <table>
+            <tbody>
             {(script?.source?.isoCode ? <tr>
                 <th>ISO 15924</th>
                 <td>{script.source.isoCode[0].toUpperCase() + script.source.isoCode.substring(1)}</td>
             </tr> : null)}
+            </tbody>
         </table>
     </div>
 }

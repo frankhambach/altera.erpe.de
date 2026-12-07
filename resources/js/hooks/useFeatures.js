@@ -40,9 +40,9 @@ export function createResolutionGate() {
  * Load the polities' geometries, progressively refining them.
  *
  * The features and their bounding caps are held in one piece of state so they
- * can never be observed out of step. React 17 does not batch updates made from
- * a promise callback, so two separate setters would render once with new
- * features and stale bounds.
+ * can never be observed out of step. React batches two setters called from the
+ * same callback today, but a single state makes the pairing a property of the
+ * data rather than of the scheduler.
  */
 export function useFeatures() {
     const [data, setData] = useState(NOTHING_LOADED);

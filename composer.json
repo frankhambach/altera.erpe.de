@@ -7,7 +7,7 @@
     "require": {
         "php": "^8.5",
         "guzzlehttp/guzzle": "^7.8",
-        "inertiajs/inertia-laravel": "^2.0",
+        "inertiajs/inertia-laravel": "^3.8",
         "kirkbushell/eloquence": "^13.0",
         "laravel/framework": "^13.0",
         "laravel/tinker": "^3.0",

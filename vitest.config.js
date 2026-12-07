@@ -10,10 +10,30 @@ export default defineConfig({
         alias: {'@': path.resolve(process.cwd(), 'resources/js')}
     },
     test: {
-        include: ['resources/js/**/*.test.js'],
+        // Import CommonJS the way the build does: a default import is the
+        // whole module.exports, even when the module sets __esModule.
+        deps: {interopDefault: false},
         // Most of what is worth testing is pure. Only the layers that touch
-        // elements ask for a DOM, by being named *.dom.test.js.
-        environment: 'node',
-        environmentMatchGlobs: [['**/*.dom.test.js', 'jsdom']]
+        // elements ask for a DOM, by being named *.dom.test.js. Each project
+        // inherits the alias above.
+        projects: [
+            {
+                extends: true,
+                test: {
+                    name: 'node',
+                    include: ['resources/js/**/*.test.js'],
+                    exclude: ['**/*.dom.test.js'],
+                    environment: 'node'
+                }
+            },
+            {
+                extends: true,
+                test: {
+                    name: 'dom',
+                    include: ['resources/js/**/*.dom.test.js'],
+                    environment: 'jsdom'
+                }
+            }
+        ]
     }
 });
