@@ -20,7 +20,6 @@ permissions:
 env:
   PHP_VERSION: '8.6'
   PHP_EXTENSIONS: ctype, dom, fileinfo, gd, iconv, intl, mbstring, pdo_mysql, simplexml, xml, xmlreader, xmlwriter, zip, zlib
-  DEPLOYER_VERSION: '8.0.5'
 
 jobs:
   test:
@@ -124,9 +123,17 @@ jobs:
           npm ci
           npm run build
 
+      # Deployer is a dev package, so the release has none. Download the
+      # version composer.lock pins, the one used locally.
+      - name: Read the Deployer version
+        id: deployer
+        run: |
+          version=$(jq -r '."packages-dev"[] | select(.name == "deployer/deployer") | .version' composer.lock)
+          echo "version=${version#v}" >> "$GITHUB_OUTPUT"
+
       - uses: deployphp/action@v1
         with:
           dep: deploy production
-          deployer-version: ${{ env.DEPLOYER_VERSION }}
+          deployer-version: ${{ steps.deployer.outputs.version }}
           private-key: ${{ secrets.SSH_PRIVATE_KEY }}
           known-hosts: ${{ secrets.SSH_KNOWN_HOSTS }}

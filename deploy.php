@@ -12,32 +12,29 @@ require 'recipe/laravel.php';
  * copies the result into a new release directory. The webspace therefore
  * needs neither Node nor Composer, nor access to GitHub.
  *
- * The host comes from the environment, so the same file serves the workflow
- * and a manual run:
+ * Deployments run only in the Build workflow. Locally, Deployer is for the
+ * tasks that do not upload anything: rollback, deploy:unlock, releases.
+ *
+ * The workflow names the host through the environment:
  *
  *   DEPLOY_HOST  SSH host of the webspace, e.g. access-5012345678.webspace-host.com
  *   DEPLOY_USER  SSH user, e.g. u12345678
  *   DEPLOY_PATH  directory of the deployment, default ~/altera.erpe.de
  *   DEPLOY_PHP   PHP CLI binary, default /usr/bin/php8.6-cli
  *
+ * Without DEPLOY_HOST the host is the SSH alias "altera", which an entry in
+ * ~/.ssh/config resolves to the host, the user and the key.
+ *
  * World data is not part of a release. The database and storage/app/public
  * (flags and the map's GeoJSON) live outside the releases and are
  * transferred separately; see DEPLOYMENT.md.
  */
 
-function environment(string $name, ?string $default = null): string
+function environment(string $name, ?string $default = null): ?string
 {
     $value = getenv($name);
 
-    if ($value !== false && $value !== '') {
-        return $value;
-    }
-
-    if ($default === null) {
-        throw new \RuntimeException("The environment variable {$name} is not set.");
-    }
-
-    return $default;
+    return $value !== false && $value !== '' ? $value : $default;
 }
 
 set('application', 'altera');
@@ -67,11 +64,26 @@ set('upload_exclude', [
     '/tests',
 ]);
 
-host('production')
-    ->set('hostname', environment('DEPLOY_HOST'))
-    ->set('remote_user', environment('DEPLOY_USER'))
+$production = host('production')
+    ->set('hostname', environment('DEPLOY_HOST', 'altera'))
     ->set('deploy_path', environment('DEPLOY_PATH', '~/altera.erpe.de'))
-    ->set('bin/php', environment('DEPLOY_PHP', '/usr/bin/php8.6-cli'));
+    ->set('bin/php', environment('DEPLOY_PHP', '/usr/bin/php8.6-cli'))
+    // Deployer shares one SSH connection between commands through
+    // ControlMaster, which the OpenSSH that ships with Windows lacks.
+    ->set('ssh_multiplexing', PHP_OS_FAMILY !== 'Windows');
+
+if ($user = environment('DEPLOY_USER')) {
+    $production->set('remote_user', $user);
+}
+
+// A deployment uploads the working tree as it is, so it must be the clean
+// production build the workflow makes, not a checkout with dev packages.
+desc('Refuses to deploy from anywhere but the Build workflow');
+task('deploy:check_ci', function () {
+    if (getenv('GITHUB_ACTIONS') !== 'true') {
+        throw error('Deployments run in the Build workflow. Push to main to deploy.');
+    }
+});
 
 desc('Checks that the shared .env exists and holds an application key');
 task('deploy:check_env', function () {
@@ -128,6 +140,7 @@ task('artisan:storage:link', function () {
 // are no queue workers or other long-running services).
 desc('Deploys the site');
 task('deploy', [
+    'deploy:check_ci',
     'deploy:info',
     'deploy:setup',
     'deploy:check_env',

@@ -72,7 +72,7 @@ php artisan remove:geometries
 
 ### Deploying
 
-Every push to `main` runs the Build workflow, `.github/workflows/build.yml`: the tests, then Deployer (`deploy.php`, the Laravel recipe) onto an Ionos webspace; a pull request to `main` runs only the tests. Composer and Vite run in CI and the result is uploaded with rsync; the server builds nothing and does not talk to GitHub. World data is not deployed: the database and `storage/app/public` are transferred by hand after a reimport. [`DEPLOYMENT.md`](DEPLOYMENT.md) has the server and GitHub setup.
+Every push to `main` runs the Build workflow, `.github/workflows/build.yml`: the tests, then Deployer (`deploy.php`, the Laravel recipe) onto an Ionos webspace; a pull request to `main` runs only the tests. Composer and Vite run in CI and the result is uploaded with rsync; the server builds nothing and does not talk to GitHub. Deployer is also a dev dependency for running `rollback`, `deploy:unlock` and `releases` locally against the SSH alias `altera`; `dep deploy` refuses to run outside CI. World data is not deployed: the database and `storage/app/public` are transferred by hand after a reimport. [`DEPLOYMENT.md`](DEPLOYMENT.md) has the server and GitHub setup.
 
 ## Architecture
 

@@ -178,8 +178,9 @@ Copy the private key into the secret with:
 Get-Content $HOME\.ssh\altera_deploy -Raw | Set-Clipboard
 ```
 
-Then delete it from your machine if you do not want to deploy by hand: GitHub
-holds the only copy it needs.
+Then delete it from your machine: GitHub holds the only copy it needs. The
+maintenance tasks you run locally use your own key (see *Maintenance from your
+machine*).
 
 ---
 
@@ -258,6 +259,61 @@ accounts once there are any.
   re-run the latest run's jobs in the Actions tab.
 - **Pull requests** to `main` run the tests; a new push to the pull request
   cancels its previous run.
+
+## Maintenance from your machine
+
+Deployer is a dev dependency, so `composer install` puts it in `vendor/bin`, at
+the version CI downloads too. Locally it runs only the tasks that upload
+nothing; `dep deploy` refuses to run outside the Build workflow, because it
+would ship your working tree with its dev packages.
+
+### One-time setup
+
+Without `DEPLOY_HOST` in the environment, `deploy.php` connects to the SSH
+alias `altera`. Define it in `$HOME\.ssh\config`:
+
+```
+Host altera
+    HostName HOST
+    User USER
+    IdentityFile ~/.ssh/id_ed25519
+```
+
+Deployer runs `ssh` without a terminal, so it cannot answer a password prompt:
+the key must be in the webspace's `~/.ssh/authorized_keys`. Use your own key
+here, not the one GitHub holds. If you have none yet, create it with
+`ssh-keygen -t ed25519` and install it with the `Get-Content … | ssh …` command
+from step 1. Then check:
+
+```powershell
+ssh -o BatchMode=yes altera "readlink ~/altera.erpe.de/current"
+```
+
+If `ssh` asks for the key's passphrase each time, start the agent once
+(`Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent`,
+as administrator) and add the key with `ssh-add`.
+
+### Tasks
+
+List the releases, with the current one marked:
+
+```powershell
+vendor\bin\dep releases production
+```
+
+Roll back to the previous release. It switches `current` and marks the release
+it left as bad, so a later rollback skips it. It does not reverse migrations,
+and the next push to `main` deploys again:
+
+```powershell
+vendor\bin\dep rollback production
+```
+
+Unlock after a deployment was cancelled halfway ("Deploy is locked"):
+
+```powershell
+vendor\bin\dep deploy:unlock production
+```
 
 ## Troubleshooting
 
