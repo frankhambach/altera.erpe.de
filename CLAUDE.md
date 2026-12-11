@@ -70,6 +70,10 @@ php artisan remove:geometries
 
 `php artisan snapshot:map {dir}` writes the map and detail props of every drawn polity and a copy of the GeoJSON; `node tests/parity/normalize.mjs {snapshot} {out}` replaces ids by slugs and sorts, so two snapshots can be diffed. A full snapshot takes about 2½ minutes. Use it before and after a change to an importer or to the payloads.
 
+### Deploying
+
+Every push to `main` runs the Build workflow, `.github/workflows/build.yml`: the tests, then Deployer (`deploy.php`, the Laravel recipe) onto an Ionos webspace; a pull request to `main` runs only the tests. Composer and Vite run in CI and the result is uploaded with rsync; the server builds nothing and does not talk to GitHub. World data is not deployed: the database and `storage/app/public` are transferred by hand after a reimport. [`DEPLOYMENT.md`](DEPLOYMENT.md) has the server and GitHub setup.
+
 ## Architecture
 
 ### Application structure
