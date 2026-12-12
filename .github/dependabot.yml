@@ -1,0 +1,8 @@
+# The Build workflow pins its actions to commits. Dependabot proposes the
+# new commit, with its release notes, when an action publishes a release.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

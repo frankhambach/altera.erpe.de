@@ -2,15 +2,21 @@
 
 Every push to `main` deploys the site to the Ionos webspace. The workflow
 **Build** ([`.github/workflows/build.yml`](.github/workflows/build.yml)) runs in
-two jobs:
+three jobs:
 
 1. **Test** runs Pint, Pest against a MariaDB 11.8 service, and Vitest. A failure
    stops the deployment. Pull requests to `main` run this job alone.
-2. **Deploy**, on pushes to `main` only, installs the Composer packages without
-   dev dependencies, builds the assets with Vite and runs Deployer
-   ([`deploy.php`](deploy.php)), which uploads the result with rsync into a new
-   release on the webspace, runs the migrations and switches the `current` link
-   to it.
+2. **Release**, on pushes to `main` only, installs the Composer packages
+   without dev dependencies and builds the assets with Vite.
+3. **Deploy** takes that build and runs Deployer ([`deploy.php`](deploy.php)),
+   which uploads it with rsync into a new release on the webspace, runs the
+   migrations and switches the `current` link to it.
+
+Only the Deploy job can read the SSH key. Composer and npm run code from many
+packages, so they run in the Release job, where there is no key to steal. The
+workflow's actions are pinned to commits rather than to tags, which their
+owners can move; Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml))
+opens a pull request when one of them publishes a release.
 
 The webspace never builds anything, so it needs neither Node nor Composer, nor
 access to GitHub. It ends up laid out like this:
@@ -59,21 +65,23 @@ passphrase, so press Enter at both passphrase prompts:
 ssh-keygen -t ed25519 -C "github-actions altera.erpe.de" -f $HOME\.ssh\altera_deploy
 ```
 
-Install the public key on the webspace (asks for the SSH password once):
+Install the public key on the webspace (asks for the SSH password once). The
+`restrict` in front of it lets the key run commands, which is all Deployer
+needs, but not open a terminal or forward ports or an agent:
 
 ```powershell
-Get-Content $HOME\.ssh\altera_deploy.pub | ssh USER@HOST "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+"restrict $(Get-Content $HOME\.ssh\altera_deploy.pub)" | ssh USER@HOST "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
 ```
 
-Check that the key alone gets you in:
+Check that the key alone gets you in. It prints the webspace root:
 
 ```powershell
-ssh -i $HOME\.ssh\altera_deploy -o PasswordAuthentication=no USER@HOST
+ssh -i $HOME\.ssh\altera_deploy -o PasswordAuthentication=no USER@HOST pwd
 ```
 
 ### Check the tools on the webspace
 
-In that SSH session:
+Log in with the password (`ssh USER@HOST`) and run:
 
 ```bash
 ls /usr/bin/php*                     # find the PHP 8.6 CLI binary
@@ -81,7 +89,6 @@ ls /usr/bin/php*                     # find the PHP 8.6 CLI binary
 /usr/bin/php8.6-cli -m               # needs gd, intl, mbstring, pdo_mysql, xml, zip …
 rsync --version                      # Deployer uploads with rsync
 mysql --version                      # for the database import in step 5
-pwd                                  # the webspace root; the deployment goes below it
 ```
 
 If the PHP binary has a different name, set `DEPLOY_PHP` accordingly in step 2.
@@ -182,13 +189,45 @@ Then delete it from your machine: GitHub holds the only copy it needs. The
 maintenance tasks you run locally use your own key (see *Maintenance from your
 machine*).
 
+### Protect `main`
+
+A push to `main` deploys, so `main` takes changes only through pull requests
+whose tests passed. Under **Settings → Rules → Rulesets**, choose **New
+ruleset → New branch ruleset**:
+
+| Setting | Value |
+|---|---|
+| Ruleset name | `main` |
+| Enforcement status | **Active** |
+| Bypass list | Empty, so the rules hold for you too |
+| Target branches | **Add target → Include default branch** |
+| Restrict deletions | On |
+| Block force pushes | On |
+| Require a pull request before merging | On, with **Required approvals** at 0: GitHub does not let you approve your own pull request |
+| Require status checks to pass | On. Under **Add checks**, pick **Test** from GitHub Actions. Also turn on **Require branches to be up to date before merging**, so the tests ran against what `main` will become |
+
+Save it with **Create**. A check can be picked only once it has run in the
+repository, so open the pull request for this setup first and create the
+ruleset while its Test job runs. Release and Deploy never run on pull
+requests: do not add them, or no pull request could be merged.
+
+Then, under **Settings → Actions → General**:
+
+- **Approval for running fork pull request workflows from contributors:**
+  **Require approval for all external contributors**. Their pull requests
+  never see the secrets, but each run spends your Actions minutes on code you
+  have not read yet.
+- **Workflow permissions:** **Read repository contents and packages
+  permissions**, and leave *Allow GitHub Actions to create and approve pull
+  requests* off. The workflow asks for no more than that anyway.
+
 ---
 
 ## 3. Deploy for the first time
 
-Push to `main`. The first run creates `~/altera.erpe.de` with its
-`releases`, `shared/storage` and `current`, and runs the migrations, which
-create the empty schema.
+Merge the pull request into `main`. The first run creates `~/altera.erpe.de`
+with its `releases`, `shared/storage` and `current`, and runs the migrations,
+which create the empty schema.
 
 ---
 
@@ -202,6 +241,15 @@ changes again.
 
 Assign an SSL certificate to the domain on the same page.
 
+**Every other domain on the contract must point to a subfolder too**, never to
+the webspace root `/` or to `/altera.erpe.de`. A domain served from a folder
+that contains `altera.erpe.de/` serves the production `.env`, the logs and the
+source along with it. Check each of them; this must answer 403 or 404:
+
+```powershell
+curl.exe -sI https://OTHER-DOMAIN/altera.erpe.de/shared/.env
+```
+
 ---
 
 ## 5. Transfer the world data
@@ -210,36 +258,37 @@ Run this after the first deployment, and again whenever you reimport the world
 locally. It replaces the production data with your local database.
 
 Dump the local database (`--result-file` rather than `>`, which in Windows
-PowerShell rewrites the file in another encoding):
+PowerShell rewrites the file in another encoding). The dump leaves out the
+accounts and everything tied to them: local accounts, with whatever passwords
+they were given for development, must never become logins on the live site,
+and the production ones must survive the import:
 
 ```powershell
-& "C:\Program Files\MariaDB 11.8\bin\mariadb-dump.exe" -u root -p --single-transaction --default-character-set=utf8mb4 --result-file=$HOME\altera.sql altera
+& "C:\Program Files\MariaDB 11.8\bin\mariadb-dump.exe" -u root -p --single-transaction --default-character-set=utf8mb4 --ignore-table=altera.users --ignore-table=altera.password_resets --ignore-table=altera.failed_jobs --result-file=$HOME\altera.sql altera
 ```
 
-Upload and import it, then remove the dump:
+Upload it into the deployment's directory, which no domain serves, import it,
+and remove it whether or not the import succeeded:
 
 ```powershell
-scp $HOME\altera.sql USER@HOST:altera.sql
+scp $HOME\altera.sql USER@HOST:altera.erpe.de/altera.sql
 ```
 
 ```powershell
-ssh -t USER@HOST "mysql --default-character-set=utf8mb4 -h DB_HOST -u DB_USERNAME -p DB_DATABASE < altera.sql && rm altera.sql"
+ssh -t USER@HOST "mysql --default-character-set=utf8mb4 -h DB_HOST -u DB_USERNAME -p DB_DATABASE < altera.erpe.de/altera.sql; rm -f altera.erpe.de/altera.sql"
 ```
 
 ```powershell
 Remove-Item $HOME\altera.sql
 ```
 
+If the import failed, fix the cause and run these steps again.
+
 Upload the flags and the GeoJSON into the shared storage:
 
 ```powershell
 scp -r storage/app/public/flags storage/app/public/geojson USER@HOST:altera.erpe.de/shared/storage/app/public/
 ```
-
-The dump contains every local table, `users` included. Add
-`--ignore-table=altera.users` to the dump command to keep the production
-accounts once there are any.
-
 ---
 
 ## 6. Check
@@ -254,11 +303,15 @@ accounts once there are any.
 
 ## Day to day
 
-- **Deploy:** push to `main`. Deployments queue rather than overlap. To
-  deploy the same commit again, for instance after changing `shared/.env`,
-  re-run the latest run's jobs in the Actions tab.
+- **Deploy:** merge a pull request into `main`. Deployments queue rather than
+  overlap. To deploy the same commit again, for instance after changing
+  `shared/.env`, re-run the Deploy job of the latest run in the Actions tab.
+  The Release job's build is kept for a day; after that, re-run all jobs.
 - **Pull requests** to `main` run the tests; a new push to the pull request
   cancels its previous run.
+- **Dependabot** opens a pull request when an action the workflow uses
+  publishes a release. Read its release notes before merging: the pin is what
+  keeps unreviewed code away from the SSH key.
 
 ## Maintenance from your machine
 

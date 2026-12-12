@@ -68,6 +68,10 @@ $production = host('production')
     ->set('hostname', environment('DEPLOY_HOST', 'altera'))
     ->set('deploy_path', environment('DEPLOY_PATH', '~/altera.erpe.de'))
     ->set('bin/php', environment('DEPLOY_PHP', '/usr/bin/php8.6-cli'))
+    // Deployer forwards the SSH agent by default, which would let anyone
+    // with access to the shared host use the keys loaded on this machine.
+    // The server never connects anywhere, so it needs no agent.
+    ->set('forward_agent', false)
     // Deployer shares one SSH connection between commands through
     // ControlMaster, which the OpenSSH that ships with Windows lacks.
     ->set('ssh_multiplexing', PHP_OS_FAMILY !== 'Windows');
