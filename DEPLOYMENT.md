@@ -16,7 +16,8 @@ Only the Deploy job can read the SSH key. Composer and npm run code from many
 packages, so they run in the Release job, where there is no key to steal. The
 workflow's actions are pinned to commits rather than to tags, which their
 owners can move; Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml))
-opens a pull request when one of them publishes a release.
+opens a pull request when one of them publishes a release, and does the same
+for the Composer and npm packages (see *Day to day*).
 
 The webspace never builds anything, so it needs neither Node nor Composer, nor
 access to GitHub. It ends up laid out like this:
@@ -221,6 +222,11 @@ Then, under **Settings → Actions → General**:
   permissions**, and leave *Allow GitHub Actions to create and approve pull
   requests* off. The workflow asks for no more than that anyway.
 
+And under **Settings → Advanced Security** (*Code security* on some
+accounts), turn on **Dependabot alerts** and **Dependabot security updates**.
+[`.github/dependabot.yml`](.github/dependabot.yml) schedules only the regular
+updates; a security fix comes as soon as its advisory is published.
+
 ---
 
 ## 3. Deploy for the first time
@@ -309,9 +315,14 @@ scp -r storage/app/public/flags storage/app/public/geojson USER@HOST:altera.erpe
   The Release job's build is kept for a day; after that, re-run all jobs.
 - **Pull requests** to `main` run the tests; a new push to the pull request
   cancels its previous run.
-- **Dependabot** opens a pull request when an action the workflow uses
-  publishes a release. Read its release notes before merging: the pin is what
-  keeps unreviewed code away from the SSH key.
+- **Dependabot** opens pull requests for new releases: weekly for the
+  workflow's actions, monthly one grouped pull request each for Composer and
+  npm, and at once for a security advisory. A release is proposed only after
+  it has been out for a week, and only within the constraints in
+  `composer.json` and `package.json`; major versions stay manual upgrades.
+  Merging deploys, and the tests cover neither the importers nor the look of
+  the pages, so read the release notes and check the site after the merge. For
+  an action, the pin is what keeps unreviewed code away from the SSH key.
 
 ## Maintenance from your machine
 
