@@ -8,8 +8,6 @@ A site about Altera, a fictional world. Its main feature is `/explore/globe`: a 
 
 Laravel 13 on PHP 8.5, with Inertia 3 + React 19, built with Vite 8 into `public/build`. Laravel resolves assets through `public/build/manifest.json`, and Inertia hashes the same file into its asset version, so a deployment must ship it. Tailwind 4 is configured in `resources/css/app.css`; there is no Tailwind or PostCSS config file. Client-rendered only — there is no Inertia SSR entry point. MariaDB 11.8, with `matanyadaev/laravel-eloquent-spatial` for polity geometry. Locally, PHP comes from Laravel Herd and MariaDB from its own installer.
 
-The stock Laravel README carries no project-specific information.
-
 ## Commands
 
 ```bash
@@ -69,6 +67,10 @@ php artisan remove:geometries
 ### Checking parity between two builds
 
 `php artisan snapshot:map {dir}` writes the map and detail props of every drawn polity and a copy of the GeoJSON; `node tests/parity/normalize.mjs {snapshot} {out}` replaces ids by slugs and sorts, so two snapshots can be diffed. A full snapshot takes about 2½ minutes. Use it before and after a change to an importer or to the payloads.
+
+### Deploying
+
+Every push to `main` runs the Build workflow, `.github/workflows/build.yml`: the tests, then Deployer (`deploy.php`, the Laravel recipe) onto an Ionos webspace; a pull request to `main` runs only the tests. Composer and Vite run in CI and the result is uploaded with rsync; the server builds nothing and does not talk to GitHub. The build runs in a job of its own, because only the Deploy job may hold the SSH key, and the workflow's actions are pinned to commit SHAs that Dependabot updates: keep both when changing the workflow. Deployer is also a dev dependency for running `rollback`, `deploy:unlock` and `releases` locally against the SSH alias `altera`; `dep deploy` refuses to run outside CI. World data is not deployed: the database and `storage/app/public` are transferred by hand after a reimport. [`DEPLOYMENT.md`](DEPLOYMENT.md) has the server and GitHub setup.
 
 ## Architecture
 

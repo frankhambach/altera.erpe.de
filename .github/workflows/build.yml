@@ -1,0 +1,182 @@
+name: Build
+
+# A push to main is tested and deployed; a pull request to main is only
+# tested.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# One deployment at a time, and never cancel one halfway. A pull request's
+# run is replaced by the next push to it.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'production' || format('test-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# Actions are pinned to commits, since a tag can be moved to other code;
+# Dependabot keeps the pins current. The comment names the tag the commit
+# had when it was pinned.
+env:
+  PHP_VERSION: '8.6'
+  PHP_EXTENSIONS: ctype, dom, fileinfo, gd, iconv, intl, mbstring, pdo_mysql, simplexml, xml, xmlreader, xmlwriter, zip, zlib
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+
+    # Pest runs on MariaDB, not SQLite: the closure and the domain's CHECK
+    # constraints need it.
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USERNAME: root
+      DB_PASSWORD: root
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --no-progress --prefer-dist
+          npm ci
+
+      - name: Lint
+        run: composer lint:test
+
+      - name: Prepare the environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          docker exec ${{ job.services.mariadb.id }} mariadb -u root -proot \
+            -e "CREATE DATABASE altera_testing CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+
+      # The feature tests render pages through @vite, which needs the manifest.
+      - name: Build assets
+        run: npm run build
+
+      - name: Test PHP
+        run: composer test
+
+      - name: Test JavaScript
+        run: npm test
+
+  # The release is built in a job of its own, without the SSH key: Composer
+  # and npm run code from many packages, and none of it should ever run
+  # where the key can be read.
+  release:
+    name: Release
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: ${{ env.PHP_EXTENSIONS }}
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+
+      - name: Build the release
+        run: |
+          composer install --no-dev --no-interaction --no-progress --prefer-dist --optimize-autoloader
+          npm ci
+          npm run build
+
+      # A tar keeps the symbolic links and file modes an artifact would lose.
+      # The artifact is visible to anyone who can read the repository, so it
+      # must hold nothing that is not public already.
+      - name: Pack the release
+        run: tar -cf "$RUNNER_TEMP/release.tar" --exclude=./.git --exclude=./node_modules .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy
+    needs: release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      DEPLOY_PHP: ${{ vars.DEPLOY_PHP }}
+
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}
+
+      - name: Unpack the release
+        run: tar -xf "$RUNNER_TEMP/release.tar"
+
+      # Deployer itself runs on the runner, so any PHP CLI will do.
+      - uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea # v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          coverage: none
+          tools: none
+
+      # Deployer is a dev package, so the release has none. Download the
+      # version composer.lock pins, the one used locally.
+      - name: Read the Deployer version
+        id: deployer
+        run: |
+          version=$(jq -r '."packages-dev"[] | select(.name == "deployer/deployer") | .version' composer.lock)
+          echo "version=${version#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: deployphp/action@a1b46c204dbde25a32ed0d7bb6751ac3377ca1e9 # v1.0.26
+        with:
+          dep: deploy production
+          deployer-version: ${{ steps.deployer.outputs.version }}
+          private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+          known-hosts: ${{ secrets.SSH_KNOWN_HOSTS }}
