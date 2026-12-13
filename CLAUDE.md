@@ -8,8 +8,6 @@ A site about Altera, a fictional world. Its main feature is `/explore/globe`: a 
 
 Laravel 13 on PHP 8.5, with Inertia 3 + React 19, built with Vite 8 into `public/build`. Laravel resolves assets through `public/build/manifest.json`, and Inertia hashes the same file into its asset version, so a deployment must ship it. Tailwind 4 is configured in `resources/css/app.css`; there is no Tailwind or PostCSS config file. Client-rendered only — there is no Inertia SSR entry point. MariaDB 11.8, with `matanyadaev/laravel-eloquent-spatial` for polity geometry. Locally, PHP comes from Laravel Herd and MariaDB from its own installer.
 
-The stock Laravel README carries no project-specific information.
-
 ## Commands
 
 ```bash
