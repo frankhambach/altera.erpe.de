@@ -5,6 +5,10 @@
 
     RewriteEngine On
 
+    # Ionos serves the site from a path Apache cannot map back to a URL, so
+    # name the URL that relative targets such as index.php belong to.
+    RewriteBase /
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
