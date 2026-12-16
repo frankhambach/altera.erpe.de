@@ -42,6 +42,13 @@ export function createCamera({maxScale, rotation = [0, -30, 0], scale = 1}) {
     let rotationAtGrab = null;
     let velocity = [0, 0];
 
+    // Identifier of the finger turning the globe, or null when none is.
+    let grabbedTouch = null;
+
+    // True while the camera is writing d3-zoom's transform, as opposed to
+    // d3-zoom reporting a gesture.
+    let isSyncing = false;
+
     function pointerToSphere(x, y) {
         const {width, height} = getViewport();
 
@@ -66,10 +73,16 @@ export function createCamera({maxScale, rotation = [0, -30, 0], scale = 1}) {
         }
     }
 
-    /** Cancel any spin and any running animation. */
+    /**
+     * Cancel any spin and any running animation.
+     *
+     * A finger still on the globe loses its grip too, and takes hold again
+     * where it is on its next move, from whatever view the camera then has.
+     */
     function stop() {
         cancelInertia();
         cancelTween();
+        grabbedTouch = null;
     }
 
     /**
@@ -81,7 +94,67 @@ export function createCamera({maxScale, rotation = [0, -30, 0], scale = 1}) {
      */
     function syncZoomTransform() {
         if (selection && zoom) {
+            isSyncing = true;
             selection.call(zoom.transform, d3.zoomIdentity.scale(currentScale));
+            isSyncing = false;
+        }
+    }
+
+    /**
+     * Take the globe over from whatever was moving it: a focus animation as
+     * well as a spin, so the two cannot write the rotation on alternating
+     * frames. An animation cut short leaves d3-zoom with the scale from before
+     * it began, hence the sync.
+     */
+    function takeOver() {
+        stop();
+
+        if (d3.zoomTransform(selection.node()).k !== currentScale) {
+            syncZoomTransform();
+        }
+    }
+
+    /** Start turning the globe from this point. */
+    function grab(x, y) {
+        takeOver();
+        dragOrigin = pointerToSphere(x, y);
+        previousPoint = dragOrigin;
+        rotationAtGrab = currentRotation.slice();
+        velocity = [0, 0];
+    }
+
+    /** Turn the globe so that the grabbed point follows the pointer. */
+    function dragTo(x, y) {
+        const point = pointerToSphere(x, y);
+        const delta = rotationFromVectors(dragOrigin, point);
+
+        currentRotation = [
+            rotationAtGrab[0] + delta[0],
+            rotationAtGrab[1] + delta[1],
+            0
+        ];
+
+        // Speed comes from the last step only, not the whole drag, so the
+        // flick follows the pointer's parting direction.
+        velocity = rotationFromVectors(previousPoint, point).slice(0, 2);
+        previousPoint = point;
+    }
+
+    /**
+     * Turn the globe with a single finger.
+     *
+     * A finger that was not already turning it, because it has just landed or
+     * because the other finger of a pinch has just lifted, grabs the globe
+     * where it is. That is what keeps the rotation from jumping.
+     */
+    function followTouch(touch) {
+        const [x, y] = d3.pointer(touch, selection.node());
+
+        if (touch.identifier === grabbedTouch) {
+            dragTo(x, y);
+        } else {
+            grab(x, y);
+            grabbedTouch = touch.identifier;
         }
     }
 
@@ -132,46 +205,66 @@ export function createCamera({maxScale, rotation = [0, -30, 0], scale = 1}) {
             onChange = options.onChange;
             getViewport = options.getViewport;
 
+            // d3-zoom gets every touch, d3-drag only the mouse. Bound to the
+            // same element, whichever comes first swallows the touches, and a
+            // pinch needs one gesture that has known both fingers from the
+            // start. d3-zoom reports a lone finger as a pan, which is read
+            // here as turning the globe.
             zoom = d3.zoom()
                 .scaleExtent([1, maxScale])
-                .on('zoom', event => {
-                    currentScale = event.transform.k;
+                // As by default, except that d3-zoom's own double-tap, which
+                // arrives as a touchend, is refused: it would swallow the
+                // second tap's click.
+                .filter(event => event.type !== 'touchend'
+                    && (!event.ctrlKey || event.type === 'wheel')
+                    && !event.button)
+                .on('start', ({sourceEvent}) => {
+                    if (sourceEvent?.type !== 'touchstart') return;
+
+                    if (sourceEvent.touches.length === 1) {
+                        followTouch(sourceEvent.touches[0]);
+                    } else {
+                        takeOver();
+                    }
+                })
+                .on('zoom', ({sourceEvent, transform}) => {
+                    if (!isSyncing && sourceEvent?.type === 'touchmove') {
+                        if (sourceEvent.touches.length === 1) {
+                            followTouch(sourceEvent.touches[0]);
+                            onChange();
+                            return;
+                        }
+
+                        stop();
+                    }
+
+                    currentScale = transform.k;
                     onChange();
+                })
+                .on('end', () => {
+                    // Only a finger that was turning the globe leaves it
+                    // spinning; a pinch or a wheel does not.
+                    if (grabbedTouch !== null) {
+                        grabbedTouch = null;
+                        startInertia();
+                    }
                 });
 
             const drag = d3.drag()
-                .on('start', event => {
-                    // Grabbing the globe takes it over completely: this cancels
-                    // a running focus animation as well as any spin, so the two
-                    // cannot write the rotation on alternating frames.
-                    stop();
-                    dragOrigin = pointerToSphere(event.x, event.y);
-                    previousPoint = dragOrigin;
-                    rotationAtGrab = currentRotation.slice();
-                    velocity = [0, 0];
-                })
+                .touchable(false)
+                .on('start', event => grab(event.x, event.y))
                 .on('drag', event => {
-                    const point = pointerToSphere(event.x, event.y);
-                    const delta = rotationFromVectors(dragOrigin, point);
-
-                    currentRotation = [
-                        rotationAtGrab[0] + delta[0],
-                        rotationAtGrab[1] + delta[1],
-                        0
-                    ];
-
-                    // Speed comes from the last step only, not the whole drag,
-                    // so the flick follows the pointer's parting direction.
-                    velocity = rotationFromVectors(previousPoint, point).slice(0, 2);
-                    previousPoint = point;
-
+                    dragTo(event.x, event.y);
                     onChange();
                 })
                 .on('end', () => startInertia());
 
             svgSelection
                 .call(drag)
-                .call(zoom);
+                .call(zoom)
+                // Keeps the browser from scrolling or zooming the page
+                // instead. d3-drag sets this only where it handles touches.
+                .style('touch-action', 'none');
         },
 
         /** Jump straight to a view, with no animation. */
