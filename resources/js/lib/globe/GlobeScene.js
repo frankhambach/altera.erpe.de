@@ -7,7 +7,7 @@ import {createLabelLayer} from '@/lib/globe/LabelLayer';
 import {pickResolution} from '@/lib/globe/resolutions';
 import {labelClasses, polityClasses} from '@/lib/map/classNames';
 
-/** How long the globe has to rest, in milliseconds, before it is labelled again. */
+/** How long the globe has to rest, in milliseconds, before its labels are measured exactly. */
 const LABEL_DELAY = 150;
 
 /**
@@ -77,18 +77,6 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
             .trim());
     }
 
-    /**
-     * Hide the labels until the globe has come to rest.
-     *
-     * Placing them means measuring every visible polity and laying out text,
-     * which costs about as much as drawing the globe itself.
-     */
-    function postponeLabels(layOutLabels) {
-        clearTimeout(labelTimer);
-        labelLayer.hide();
-        labelTimer = setTimeout(layOutLabels, LABEL_DELAY);
-    }
-
     function render() {
         const {width, height} = getViewport();
         const baseScale = getBaseScale();
@@ -110,8 +98,9 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         const viewportRadius = Math.sqrt(width * width + height * height) / 2;
         const visibleAngle = Math.asin(Math.min(1, viewportRadius / scale));
 
+        const viewVector = lonLatToVector(projection.invert([width / 2, height / 2]));
         const isVisible = createVisibilityTest({
-            viewVector: lonLatToVector(projection.invert([width / 2, height / 2])),
+            viewVector,
             cosVisible: Math.cos(visibleAngle),
             sinVisible: Math.sin(visibleAngle)
         });
@@ -141,32 +130,41 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         polityLayer.selectAll('path').attr('d', outline);
         selectionLayer.selectAll('path').attr('d', outline);
 
-        function layOutLabels() {
-            clearTimeout(labelTimer);
-            labelTimer = null;
-
+        function layOutLabels(measure) {
             labelLayer.render({
                 projection,
                 path: {bounds: ({properties: {id}}) => featurePath.bounds(featuresById.get(id), boundsById.get(id))},
                 boundsById,
                 isVisible,
+                viewVector,
                 width,
                 height,
                 scale: cameraScale,
-                maxScale
+                maxScale,
+                radius: scale,
+                measure
             });
         }
 
-        // New data arriving on a resting globe is labelled at once. While the
-        // view is changing, or has only just changed, the labels wait.
+        // Measuring every visible polity exactly costs about as much as
+        // drawing the globe, so while the view is changing, or has only just
+        // changed, the labels follow an estimate and are measured once the
+        // globe has rested. New data on a resting globe is measured at once.
         const view = [...camera.rotation, scale, width, height].join();
         const hasMoved = drawnView !== null && view !== drawnView;
         drawnView = view;
 
+        clearTimeout(labelTimer);
+
         if (hasMoved || labelTimer !== null) {
-            postponeLabels(layOutLabels);
+            layOutLabels('estimate');
+            labelTimer = setTimeout(() => {
+                labelTimer = null;
+                layOutLabels('exact');
+            }, LABEL_DELAY);
         } else {
-            layOutLabels();
+            labelTimer = null;
+            layOutLabels('exact');
         }
     }
 

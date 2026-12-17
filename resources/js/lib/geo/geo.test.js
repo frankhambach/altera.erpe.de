@@ -1,4 +1,5 @@
 import {describe, expect, it} from 'vitest';
+import * as d3 from 'd3';
 import {cross, dot, lonLatToVector} from '@/lib/geo/vector';
 import {projectToSphere, rotationFromVectors} from '@/lib/geo/trackball';
 import {fitRotationAndScale} from '@/lib/geo/fitFeature';
@@ -153,5 +154,17 @@ describe('computeFeatureBounds', () => {
         // cosRadius is cos(angular radius); a wider feature has a wider cap.
         const wider = computeFeatureBounds([squareFeature(1, [0, 0], 40)]).get(1);
         expect(wider.cosRadius).toBeLessThan(bounds.cosRadius);
+    });
+
+    it('measures the box the feature fills when it faces the viewer', () => {
+        // The bounding box d3 draws on a globe of radius 1 turned to face it.
+        const square = squareFeature(1, [40, 30], 10);
+        const bounds = computeFeatureBounds([square]).get(1);
+
+        const [lon, lat] = bounds.centerLonLat;
+        const facing = d3.geoPath(d3.geoOrthographic().rotate([-lon, -lat]).scale(1).translate([0, 0]));
+        const [[x0, y0], [x1, y1]] = facing.bounds(square);
+
+        expect(bounds.faceArea).toBeCloseTo((x1 - x0) * (y1 - y0), 6);
     });
 });

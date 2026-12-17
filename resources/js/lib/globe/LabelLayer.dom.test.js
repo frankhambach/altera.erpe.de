@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, it} from 'vitest';
 import * as d3 from 'd3';
-import {createLabelLayer} from '@/lib/globe/LabelLayer';
+import {createLabelLayer, estimateArea} from '@/lib/globe/LabelLayer';
 import {getBaseScale} from '@/lib/geo/viewport';
 
 const VIEWPORT = {width: 1000, height: 1000, scale: 1, maxScale: 10};
@@ -47,14 +47,14 @@ function render(features, overrides = {}) {
 
     return [...svg.selectAll('g.labels text').nodes()].map(node => ({
         name: node.textContent,
-        opacity: node.style.opacity,
+        shown: node.style.display !== 'none',
         x: node.getAttribute('x'),
         fontSize: node.getAttribute('font-size')
     }));
 }
 
 function visible(results) {
-    return results.filter(r => r.opacity === '1').map(r => r.name);
+    return results.filter(r => r.shown).map(r => r.name);
 }
 
 beforeEach(() => {
@@ -126,6 +126,76 @@ describe('createLabelLayer', () => {
 
         expect(visible(render(features, {scale: 1}))).toEqual([]);
         expect(visible(render(features, {scale: 10}))).toEqual(['Middling']);
+    });
+});
+
+describe('createLabelLayer while the globe moves', () => {
+    /** Bounds for the estimate: centre facing the viewer, a box of `faceArea`. */
+    function estimatedBounds(features, faceArea) {
+        return new Map(features.map(f => [f.properties.id, {
+            centerLonLat: [f._screen.x, f._screen.y],
+            center: [1, 0, 0],
+            faceArea
+        }]));
+    }
+
+    const estimating = {
+        measure: 'estimate',
+        viewVector: [1, 0, 0],
+        radius: 100,
+        path: {bounds: () => { throw new Error('the estimate must not project outlines'); }}
+    };
+
+    it('sizes the polities by estimate without projecting their outlines', () => {
+        const features = [feature(1, 'Large', [500, 500])];
+
+        expect(visible(render(features, {...estimating, boundsById: estimatedBounds(features, 1)}))).toEqual(['Large']);
+        expect(visible(render(features, {...estimating, boundsById: estimatedBounds(features, 0.001)}))).toEqual([]);
+    });
+
+    it('keeps the font size a label appeared with until the globe rests', () => {
+        const svg = d3.select(document.body).append('svg');
+        const layer = createLabelLayer(svg);
+        const features = [feature(1, 'Steady', [500, 500], 120)];
+        const fontSize = () => svg.select('text').attr('font-size');
+
+        layer.setData(features, {classFor: () => 'label'});
+        layer.render({...stubs(boundsFor(features)), ...estimating, boundsById: estimatedBounds(features, 1)});
+        const appeared = fontSize();
+
+        layer.render({...stubs(boundsFor(features)), ...estimating, boundsById: estimatedBounds(features, 0.5)});
+        expect(fontSize()).toBe(appeared);
+
+        layer.render(stubs(boundsFor(features)));
+        expect(fontSize()).not.toBe(appeared);
+    });
+
+    it('hides a label once a later layout no longer places it', () => {
+        const svg = d3.select(document.body).append('svg');
+        const layer = createLabelLayer(svg);
+        const features = [feature(1, 'Passing', [500, 500])];
+
+        layer.setData(features, {classFor: () => 'label'});
+        layer.render(stubs(boundsFor(features)));
+        layer.render({...stubs(boundsFor(features)), isVisible: () => false});
+
+        expect(svg.select('text').style('display')).toBe('none');
+    });
+});
+
+describe('estimateArea', () => {
+    const bounds = {center: [1, 0, 0], faceArea: 0.01};
+
+    it('scales the face-on box with the square of the radius', () => {
+        expect(estimateArea(bounds, {viewVector: [1, 0, 0], radius: 200}))
+            .toBeCloseTo(4 * estimateArea(bounds, {viewVector: [1, 0, 0], radius: 100}), 10);
+    });
+
+    it('shrinks a polity as it turns towards the rim', () => {
+        const sixtyDegrees = [Math.cos(Math.PI / 3), Math.sin(Math.PI / 3), 0];
+
+        expect(estimateArea(bounds, {viewVector: sixtyDegrees, radius: 100})).toBeCloseTo(50, 10);
+        expect(estimateArea(bounds, {viewVector: [0, 1, 0], radius: 100})).toBeCloseTo(0, 10);
     });
 });
 

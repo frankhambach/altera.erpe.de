@@ -38,12 +38,20 @@ function buildScene() {
         onDetailNeeded,
         load,
         outline: () => svgElement.querySelector('.polities path').getAttribute('d'),
-        labelsShown: () => svgElement.querySelector('.labels').style.display !== 'none'
-            && svgElement.querySelector('.labels text').style.opacity === '1'
+        labelsShown: () => svgElement.querySelector('.labels text').style.display !== 'none',
+        labelX: () => svgElement.querySelector('.labels text').getAttribute('x')
     };
 }
 
 const low = addResolution({features: null, resolutions: new Map()}, 0, land(20));
+
+/** The low resolution, with sizes for the estimate that rule every label out. */
+function underestimated() {
+    const [[rank, resolution]] = low.resolutions;
+    const bounds = new Map([...resolution.bounds].map(([id, b]) => [id, {...b, faceArea: 0}]));
+
+    return {features: low.features, resolutions: new Map([[rank, {...resolution, bounds}]])};
+}
 
 beforeEach(() => vi.useFakeTimers());
 
@@ -60,9 +68,27 @@ describe('createGlobeScene labels', () => {
         expect(labelsShown()).toBe(true);
     });
 
-    it('hides the labels while the globe moves and restores them at rest', () => {
-        const {scene, camera, load, labelsShown} = buildScene();
+    it('keeps the labels on the globe while it moves', () => {
+        const {scene, camera, load, labelsShown, labelX} = buildScene();
         load(low);
+
+        let previousX = labelX();
+
+        for (let step = 1; step <= 5; step++) {
+            camera.rotation = [step, 0, 0];
+            scene.render();
+            vi.advanceTimersByTime(100);
+
+            expect(labelsShown()).toBe(true);
+            expect(labelX()).not.toBe(previousX);
+            previousX = labelX();
+        }
+    });
+
+    it('places the labels by estimate while the globe moves and measures them at rest', () => {
+        const {scene, camera, load, labelsShown} = buildScene();
+        load(underestimated());
+        expect(labelsShown()).toBe(true);
 
         for (let step = 1; step <= 5; step++) {
             camera.rotation = [step, 0, 0];

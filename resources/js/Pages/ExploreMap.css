@@ -285,17 +285,6 @@ text {
     letter-spacing: 0.3em;
 }
 
-/* Restarts whenever the layer returns after the globe has come to rest. */
-.labels {
-    animation: labels-appear 0.3s ease;
-}
-
-@keyframes labels-appear {
-    from {
-        opacity: 0;
-    }
-}
-
 
 /*.cormorant-garamond-<uniquifier> {
                          font-family: "Cormorant Garamond", serif;
