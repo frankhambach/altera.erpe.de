@@ -302,7 +302,8 @@ scp -r storage/app/public/flags storage/app/public/geojson USER@HOST:altera.erpe
 - `https://altera.erpe.de/explore/globe` shows the globe with its colours, and
   a polity opens its detail panel.
 - The flags load (`/storage/flags/…`) and the GeoJSON too
-  (`/storage/geojson/polities.d3.low.geojson`).
+  (`/storage/geojson/polities.d3.low.geojson`), the latter with a
+  `Content-Encoding: gzip` header.
 - `~/altera.erpe.de/shared/storage/logs/` stays free of errors.
 
 ---
