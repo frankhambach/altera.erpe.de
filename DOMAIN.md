@@ -359,7 +359,9 @@ naming a union, combines several features naming one polity into one
 geometry, and doubles as the build step for the client map: it rewinds every
 ring to d3-geo's winding convention and writes
 `storage/app/public/geojson/polities.d3.<resolution>.geojson`, one feature per
-atomic polity with its `id`, `name`, `parentName` and `slug`.
+atomic polity with its `id`, `name`, `parentName` and `slug`. The globe
+uses all three, `low` for the globe seen whole. Each is
+imported from a source file of its own.
 
 ---
 

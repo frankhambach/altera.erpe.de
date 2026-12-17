@@ -11,25 +11,25 @@ import {dot, lonLatToVector} from '@/lib/geo/vector';
  * Returns a lookup keyed by feature id rather than writing onto the features.
  * The fetched GeoJSON stays untouched, and a missing entry is then an ordinary
  * absent key rather than a silently undefined property on someone else's data.
+ *
+ * `knownBounds` are the bounds of the same features at another resolution.
+ * Their centres are reused: finding the centre is most of the work, and any
+ * point near the middle will do for a cap.
  */
-export function computeFeatureBounds(features) {
+export function computeFeatureBounds(features, knownBounds = new Map()) {
     const boundsById = new Map();
 
     for (const feature of features) {
-        const centerLonLat = d3.geoCentroid(feature);
-        const center = lonLatToVector(centerLonLat);
+        const known = knownBounds.get(feature.properties.id);
+        const centerLonLat = known?.centerLonLat ?? d3.geoCentroid(feature);
+        const center = known?.center ?? lonLatToVector(centerLonLat);
 
-        let maxAngle = 0;
+        // The farthest point has the smallest cosine, so only one acos is needed.
+        let minCosine = 1;
 
         d3.geoStream(feature, {
             point(lon, lat) {
-                const angle = Math.acos(
-                    Math.max(-1, Math.min(1, dot(center, lonLatToVector([lon, lat]))))
-                );
-
-                if (angle > maxAngle) {
-                    maxAngle = angle;
-                }
+                minCosine = Math.min(minCosine, dot(center, lonLatToVector([lon, lat])));
             },
             lineStart() {},
             lineEnd() {},
@@ -37,6 +37,8 @@ export function computeFeatureBounds(features) {
             polygonEnd() {},
             sphere() {}
         });
+
+        const maxAngle = Math.acos(Math.max(-1, minCosine));
 
         boundsById.set(feature.properties.id, {
             centerLonLat,

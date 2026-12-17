@@ -1,87 +1,69 @@
-import {useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {computeFeatureBounds} from '@/lib/geo/featureBounds';
+import {rankForRadius, RESOLUTIONS} from '@/lib/globe/resolutions';
+import {getBaseScale} from '@/lib/geo/viewport';
 
 const GEOJSON_BASE_URL = '/storage/geojson/';
 
-/**
- * Available geometries, coarsest first.
- *
- * All of them are requested at once: the coarse one draws a usable globe
- * quickly, the finer one replaces it when it arrives.
- */
-const RESOLUTIONS = [
-    {name: 'low', file: 'polities.d3.low.geojson'},
-    {name: 'medium', file: 'polities.d3.medium.geojson'}
-];
-
-const NOTHING_LOADED = {features: null, bounds: new Map(), resolution: null};
+const NOTHING_LOADED = {features: null, resolutions: new Map()};
 
 /**
- * Gate that only ever lets finer geometry through.
+ * Add the geometry of one rank to what has been loaded.
  *
- * The requests run in parallel, so a coarse response can arrive after a fine
- * one — on a warm cache, routinely. Without this the coarse geometry would
- * overwrite the fine geometry and the globe would stay blocky.
- *
- * Returns a predicate: call it with a resolution's rank, and it reports
- * whether that resolution should be applied, remembering the finest so far.
+ * `features` stays the first geometry that arrived. The globe's elements and
+ * the lookups are built from it, and a finer geometry changes neither.
  */
-export function createResolutionGate() {
-    let loadedRank = -1;
+export function addResolution(data, rank, features) {
+    const [known] = data.resolutions.values();
 
-    return function accepts(rank) {
-        if (rank <= loadedRank) return false;
-        loadedRank = rank;
-        return true;
+    return {
+        features: data.features ?? features,
+        resolutions: new Map(data.resolutions).set(rank, {
+            featuresById: new Map(features.map(feature => [feature.properties.id, feature])),
+            bounds: computeFeatureBounds(features, known?.bounds)
+        })
     };
 }
 
 /**
- * Load the polities' geometries, progressively refining them.
+ * Load the polities' geometries, finer ones only when they are needed.
  *
- * The features and their bounding caps are held in one piece of state so they
- * can never be observed out of step. React batches two setters called from the
- * same callback today, but a single state makes the pairing a property of the
- * data rather than of the scheduler.
+ * The geometry for the globe at rest is fetched at once. `requestDetail` is
+ * called with the globe's radius in pixels when that is no longer enough, and
+ * may be called on every frame: each file is requested once.
  */
 export function useFeatures() {
     const [data, setData] = useState(NOTHING_LOADED);
     const [error, setError] = useState(null);
 
-    const gateRef = useRef(null);
+    const requestedRef = useRef(new Set());
 
-    useEffect(() => {
-        let isCancelled = false;
-        const accepts = createResolutionGate();
-        gateRef.current = accepts;
+    const load = useCallback(rank => {
+        if (rank >= RESOLUTIONS.length || requestedRef.current.has(rank)) return;
+        requestedRef.current.add(rank);
 
-        RESOLUTIONS.forEach(({name, file}, rank) => {
-            fetch(GEOJSON_BASE_URL + file)
-                .then(response => {
-                    if (!response.ok) {
-                        throw new Error(`${response.status} ${response.statusText}`);
-                    }
-                    return response.json();
-                })
-                .then(loaded => {
-                    // A finer resolution already won; this response is stale.
-                    if (isCancelled || !accepts(rank)) return;
+        const {file} = RESOLUTIONS[rank];
 
-                    setData({
-                        features: loaded.features,
-                        bounds: computeFeatureBounds(loaded.features),
-                        resolution: name
-                    });
-                })
-                .catch(loadError => {
-                    if (isCancelled) return;
-                    console.error(`Failed to load ${name}-resolution features`, loadError);
-                    setError(loadError);
-                });
-        });
+        fetch(GEOJSON_BASE_URL + file)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`${response.status} ${response.statusText}`);
+                }
+                return response.json();
+            })
+            .then(({features}) => setData(current => addResolution(current, rank, features)))
+            .catch(loadError => {
+                console.error(`Failed to load ${file}`, loadError);
+                setError(loadError);
 
-        return () => { isCancelled = true; };
+                // Finer geometry is slower to draw, but better than a gap.
+                load(rank + 1);
+            });
     }, []);
 
-    return {...data, error};
+    const requestDetail = useCallback(radius => load(rankForRadius(radius)), [load]);
+
+    useEffect(() => requestDetail(getBaseScale()), [requestDetail]);
+
+    return {...data, error, requestDetail};
 }

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\Resolution;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
@@ -22,7 +23,8 @@ use Illuminate\Support\Facades\File;
  *
  * Relative paths are read from the manifest's folder. Importing polities
  * deletes everything that hangs off them, so the importers after it always
- * run too; a section left out is an error rather than a skipped step.
+ * run too; a section left out is an error rather than a skipped step. So is a
+ * resolution left out, whose old file would keep outdated polity ids.
  */
 class ImportWorld extends Command
 {
@@ -50,6 +52,13 @@ class ImportWorld extends Command
         $missing = array_diff([...array_keys(self::STEPS), 'geometries'], array_keys($manifest));
         if ($missing !== []) {
             $this->error('The manifest has no '.implode(', ', $missing).' section.');
+
+            return Command::FAILURE;
+        }
+
+        $missing = array_diff(array_column(Resolution::cases(), 'value'), array_keys($manifest['geometries']));
+        if ($missing !== []) {
+            $this->error('The manifest has no geometries for '.implode(', ', $missing).'.');
 
             return Command::FAILURE;
         }

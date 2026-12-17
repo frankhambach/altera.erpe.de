@@ -4,6 +4,7 @@ import {getBaseScale} from '@/lib/geo/viewport';
 import {createVisibilityTest} from '@/lib/globe/culling';
 import {createFeaturePath} from '@/lib/globe/featurePath';
 import {createLabelLayer} from '@/lib/globe/LabelLayer';
+import {pickResolution} from '@/lib/globe/resolutions';
 import {labelClasses, polityClasses} from '@/lib/map/classNames';
 
 /**
@@ -53,7 +54,10 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
 
     svg.append('circle').attr('class', 'shadow').attr('fill', 'url(#globeGradient)');
 
-    let boundsById = new Map();
+    // The loaded geometries by rank, as useFeatures supplies them. The elements
+    // are bound to the first one that arrived; which one is drawn is decided in
+    // each render.
+    let resolutions = new Map();
 
     // Highlight classes live on the <svg>, which React never gives a class to.
     // They have to share one element: the generated stylesheet matches compound
@@ -97,12 +101,22 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
 
         graticule.attr('d', lines => featurePath(lines));
 
+        const {rank, isSufficient} = pickResolution(resolutions, scale);
+        if (!isSufficient) {
+            getHandlers().onDetailNeeded(scale);
+        }
+
+        const resolution = resolutions.get(rank);
+        if (!resolution) return;
+
+        const {featuresById, bounds: boundsById} = resolution;
+
         // Returning undefined for a culled feature clears its `d`, so the
         // browser has nothing to rasterise for the far side of the globe.
-        function outline(feature) {
-            const bounds = boundsById.get(feature.properties.id);
+        function outline({properties: {id}}) {
+            const bounds = boundsById.get(id);
 
-            return isVisible(bounds) ? featurePath(feature, bounds) : undefined;
+            return bounds && isVisible(bounds) ? featurePath(featuresById.get(id), bounds) : undefined;
         }
 
         polityLayer.selectAll('path').attr('d', outline);
@@ -110,7 +124,7 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
 
         labelLayer.render({
             projection,
-            path: {bounds: feature => featurePath.bounds(feature, boundsById.get(feature.properties.id))},
+            path: {bounds: ({properties: {id}}) => featurePath.bounds(featuresById.get(id), boundsById.get(id))},
             boundsById,
             isVisible,
             width,
@@ -142,6 +156,16 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         },
 
         /**
+         * Supply the geometries loaded so far. Takes effect on the next render.
+         *
+         * Kept apart from `setData` because finer geometry changes neither the
+         * elements nor their classes, only the shapes drawn into them.
+         */
+        setResolutions(loaded) {
+            resolutions = loaded;
+        },
+
+        /**
          * Apply new data, classes or selection.
          *
          * Listeners are bound only to entering features; classes and
@@ -150,9 +174,7 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
          * than captured, which is what lets them see current props without the
          * component mirroring anything into refs.
          */
-        setData({features, bounds, politiesById, groupIdsBySubGroupId, currentSlug}) {
-            boundsById = bounds;
-
+        setData({features, politiesById, groupIdsBySubGroupId, currentSlug}) {
             const classContext = {politiesById, groupIdsBySubGroupId, currentSlug};
 
             polityLayer.selectAll('path')
@@ -162,8 +184,7 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
                     .on('mousemove', event => getHandlers().onMove(event))
                     .on('mouseout', () => getHandlers().onLeave())
                     .on('click', (event, feature) => getHandlers().onSelect(event, feature)))
-                .attr('class', feature => polityClasses(feature, classContext))
-                .attr('d', feature => featurePath(feature, boundsById.get(feature.properties.id)));
+                .attr('class', feature => polityClasses(feature, classContext));
 
             const selected = features.filter(feature => feature.properties.slug === currentSlug);
 
