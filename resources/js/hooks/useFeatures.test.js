@@ -1,44 +1,41 @@
 import {describe, expect, it} from 'vitest';
-import {createResolutionGate} from '@/hooks/useFeatures';
+import {addResolution} from '@/hooks/useFeatures';
 
-/** Apply resolutions in the order their responses arrive; report what stuck. */
-function applied(arrivalOrder) {
-    const accepts = createResolutionGate();
+const EMPTY = {features: null, resolutions: new Map()};
 
-    return arrivalOrder.filter(rank => accepts(rank));
+/** One small triangle near (0, 0), shifted east by `offset` degrees. */
+function triangles(offset = 0) {
+    return [{
+        type: 'Feature',
+        properties: {id: 7},
+        geometry: {type: 'Polygon', coordinates: [[[offset, 0], [offset, 1], [offset + 1, 0], [offset, 0]]]}
+    }];
 }
 
-describe('createResolutionGate', () => {
-    // Rank 0 is the coarse geometry, rank 1 the fine one.
+describe('addResolution', () => {
+    it('keeps the first geometry as the features, whatever arrives later', () => {
+        const first = triangles();
+        const second = triangles(0.1);
+        const data = addResolution(addResolution(EMPTY, 1, first), 0, second);
 
-    it('takes the coarse geometry first, then upgrades', () => {
-        expect(applied([0, 1])).toEqual([0, 1]);
+        expect(data.features).toBe(first);
+        expect(data.resolutions.get(0).featuresById.get(7)).toBe(second[0]);
+        expect(data.resolutions.get(1).featuresById.get(7)).toBe(first[0]);
     });
 
-    it('refuses coarse geometry arriving after fine geometry', () => {
-        // The two requests run in parallel, and on a warm cache the smaller
-        // coarse file routinely lands second. Applying it would undo the detail.
-        expect(applied([1, 0])).toEqual([1]);
+    it('gives every resolution its own caps around a shared centre', () => {
+        const data = addResolution(addResolution(EMPTY, 0, triangles()), 1, triangles(0.5));
+        const coarse = data.resolutions.get(0).bounds.get(7);
+        const fine = data.resolutions.get(1).bounds.get(7);
+
+        expect(fine.center).toBe(coarse.center);
+        // The shifted triangle reaches farther from that centre.
+        expect(fine.sinRadius).toBeGreaterThan(coarse.sinRadius);
     });
 
-    it('applies a resolution once, however often it is offered', () => {
-        expect(applied([1, 1, 1])).toEqual([1]);
-        expect(applied([0, 0, 1, 1])).toEqual([0, 1]);
-    });
+    it('does not change the data it was given', () => {
+        addResolution(EMPTY, 0, triangles());
 
-    it('always ends on the finest resolution offered', () => {
-        for (const order of [[0, 1], [1, 0], [0, 0, 1], [1, 1, 0]]) {
-            expect(applied(order).pop()).toBe(1);
-        }
-    });
-
-    it('gives each loader its own gate', () => {
-        const first = createResolutionGate();
-        const second = createResolutionGate();
-
-        expect(first(1)).toBe(true);
-        // The second gate has seen nothing, so the coarse geometry is new to it.
-        expect(second(0)).toBe(true);
-        expect(first(0)).toBe(false);
+        expect(EMPTY.resolutions.size).toBe(0);
     });
 });

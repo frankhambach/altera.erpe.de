@@ -283,7 +283,6 @@ text {
     text-anchor: middle;
     text-transform: uppercase;
     letter-spacing: 0.3em;
-    transition: opacity 0.3s ease;
 }
 
 

@@ -62,7 +62,7 @@ php artisan import:geometries {geoJson...} --resolution=low|medium|high
 php artisan remove:geometries
 ```
 
-`import:geometries` is also the build step for the map's client-side geometry: it writes `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served to the browser from `/storage/geojson/`.
+`import:geometries` is also the build step for the map's client-side geometry: it writes `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served to the browser from `/storage/geojson/`. The globe uses all three; the source files arrive already simplified, one per resolution. All of these files carry polity ids, so they must come from the same import as the database.
 
 ### Checking parity between two builds
 
@@ -155,9 +155,11 @@ Highlighting is then one class mutation: polity paths carry `g<id>`/`sg<id>` cla
 
 ### Geometry loading and culling
 
-`hooks/useFeatures.js` requests the low- and medium-resolution files in parallel. Responses can arrive in either order, so a resolution gate only ever lets *finer* geometry through — otherwise the smaller coarse file routinely wins on a warm cache and the globe stays blocky. Features and their bounding caps live in one piece of state, so the pairing is a property of the data rather than of when React batches two setters.
+`lib/globe/resolutions.js` lists three geometries and the largest globe, as a radius in pixels, each still looks right on: `low`, `medium`, `high`. `hooks/useFeatures.js` fetches the one the resting globe needs; the scene picks one on every render and asks for a finer file (`onDetailNeeded`) when it has none that is good enough, so a phone rarely loads more than the low one. If a file is missing, the next finer one is used. The choice depends on the size of the globe, never on whether it is moving: switching at the end of a drag would cost one very slow frame each time.
 
-Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib/globe/culling.js` rejects most of the world with a dot product, which is what makes redrawing at 60fps affordable. Labels are culled with an extra margin so they do not appear distorted on the rim.
+`features` is whichever geometry arrived first and never changes; the elements, the lookups and the label order come from it. Only the shapes drawn come from `resolutions`.
+
+Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib/globe/culling.js` rejects most of the world with a dot product, and `lib/globe/featurePath.js` uses the same cap to skip d3's horizon clipping, its most expensive step, for everything not near the rim. Labels are laid out on every render, sized by an estimate of each polity's size on screen from a box measured once per geometry: measuring the projected outlines would cost about as much as drawing the globe. They are culled with an extra margin so they do not appear distorted on the rim.
 
 `getBaseScale()` measures the **window**, not the map container, deliberately: the globe keeps its size when the container shrinks to 34vh for the detail panel.
 

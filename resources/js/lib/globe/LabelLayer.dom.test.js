@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, it} from 'vitest';
 import * as d3 from 'd3';
-import {createLabelLayer} from '@/lib/globe/LabelLayer';
+import {createLabelLayer, estimateArea} from '@/lib/globe/LabelLayer';
 import {getBaseScale} from '@/lib/geo/viewport';
 
 const VIEWPORT = {width: 1000, height: 1000, scale: 1, maxScale: 10};
@@ -14,28 +14,27 @@ function feature(id, name, [x, y], size = 400) {
 }
 
 /**
- * Stand-ins for the projection and path generator.
+ * Stand-ins for the projection and the view.
  *
- * The layer only asks two things of them: where a feature's centre lands, and
- * how large its outline is. Supplying those directly keeps the test about label
+ * The layer asks two things: where a feature's centre lands, and how large the
+ * polity is on screen. The projection stub maps the centre straight through,
+ * and every polity faces the viewer on a globe of radius 1, so its estimated
+ * area is its face-on box: `size` squared. That keeps the tests about label
  * placement rather than about map projection.
  */
 function stubs(boundsById) {
     const projection = ([lon, lat]) => [lon, lat];
 
-    const path = {
-        bounds(f) {
-            const {x, y, size} = f._screen;
-            return [[x - size / 2, y - size / 2], [x + size / 2, y + size / 2]];
-        }
-    };
-
-    return {projection, path, boundsById, isVisible: () => true, ...VIEWPORT};
+    return {projection, boundsById, isVisible: () => true, viewVector: [1, 0, 0], radius: 1, ...VIEWPORT};
 }
 
-/** Bounds keyed by id, whose centre the projection stub maps straight through. */
+/** Bounds keyed by id: the centre on screen, and a face-on box of `size` squared. */
 function boundsFor(features) {
-    return new Map(features.map(f => [f.properties.id, {centerLonLat: [f._screen.x, f._screen.y]}]));
+    return new Map(features.map(f => [f.properties.id, {
+        centerLonLat: [f._screen.x, f._screen.y],
+        center: [1, 0, 0],
+        faceArea: f._screen.size * f._screen.size
+    }]));
 }
 
 function render(features, overrides = {}) {
@@ -47,14 +46,14 @@ function render(features, overrides = {}) {
 
     return [...svg.selectAll('g.labels text').nodes()].map(node => ({
         name: node.textContent,
-        opacity: node.style.opacity,
+        shown: node.style.display !== 'none',
         x: node.getAttribute('x'),
         fontSize: node.getAttribute('font-size')
     }));
 }
 
 function visible(results) {
-    return results.filter(r => r.opacity === '1').map(r => r.name);
+    return results.filter(r => r.shown).map(r => r.name);
 }
 
 beforeEach(() => {
@@ -126,6 +125,60 @@ describe('createLabelLayer', () => {
 
         expect(visible(render(features, {scale: 1}))).toEqual([]);
         expect(visible(render(features, {scale: 10}))).toEqual(['Middling']);
+    });
+});
+
+describe('createLabelLayer on later renders', () => {
+    function layerWith(features) {
+        const svg = d3.select(document.body).append('svg');
+        const layer = createLabelLayer(svg);
+
+        layer.setData(features, {classFor: () => 'label'});
+
+        return {svg, layer};
+    }
+
+    it('gives fonts whole pixel sizes', () => {
+        const [result] = render([feature(1, 'Rounded', [500, 500], 97)]);
+
+        expect(Number.isInteger(Number(result.fontSize))).toBe(true);
+    });
+
+    it('resizes a label as its polity grows on screen', () => {
+        const features = [feature(1, 'Growing', [500, 500], 60)];
+        const {svg, layer} = layerWith(features);
+
+        layer.render(stubs(boundsFor(features)));
+        const small = Number(svg.select('text').attr('font-size'));
+
+        layer.render({...stubs(boundsFor(features)), radius: 2});
+        expect(Number(svg.select('text').attr('font-size'))).toBeGreaterThan(small);
+    });
+
+    it('hides a label once a later layout no longer places it', () => {
+        const features = [feature(1, 'Passing', [500, 500])];
+        const {svg, layer} = layerWith(features);
+
+        layer.render(stubs(boundsFor(features)));
+        layer.render({...stubs(boundsFor(features)), isVisible: () => false});
+
+        expect(svg.select('text').style('display')).toBe('none');
+    });
+});
+
+describe('estimateArea', () => {
+    const bounds = {center: [1, 0, 0], faceArea: 0.01};
+
+    it('scales the face-on box with the square of the radius', () => {
+        expect(estimateArea(bounds, {viewVector: [1, 0, 0], radius: 200}))
+            .toBeCloseTo(4 * estimateArea(bounds, {viewVector: [1, 0, 0], radius: 100}), 10);
+    });
+
+    it('shrinks a polity as it turns towards the rim', () => {
+        const sixtyDegrees = [Math.cos(Math.PI / 3), Math.sin(Math.PI / 3), 0];
+
+        expect(estimateArea(bounds, {viewVector: sixtyDegrees, radius: 100})).toBeCloseTo(50, 10);
+        expect(estimateArea(bounds, {viewVector: [0, 1, 0], radius: 100})).toBeCloseTo(0, 10);
     });
 });
 

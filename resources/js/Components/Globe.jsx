@@ -44,7 +44,7 @@ export default function Globe({ dimension, polities, groups, polity }) {
     const previousPolitySlugRef = useRef(null);
     const hasDataRef = useRef(false);
 
-    const {features, bounds} = useFeatures();
+    const {features, resolutions, requestDetail} = useFeatures();
     const [hoveredId, setHoveredId] = useState(null);
     const [showAllGroups, setShowAllGroups] = useState(false);
 
@@ -207,7 +207,8 @@ export default function Globe({ dimension, polities, groups, polity }) {
         onHover: handleHover,
         onMove: event => tooltip.follow(event),
         onLeave: handleLeave,
-        onSelect: handleSelect
+        onSelect: handleSelect,
+        onDetailNeeded: requestDetail
     });
 
     // Build the scene once, and keep it for the life of the component.
@@ -244,12 +245,21 @@ export default function Globe({ dimension, polities, groups, polity }) {
         sceneRef.current?.setShowAllGroups(showAllGroups);
     }, [showAllGroups]);
 
+    // Runs before the next effect, which renders the first data to arrive.
+    useEffect(() => {
+        const scene = sceneRef.current;
+        if (!scene || resolutions.size === 0) return;
+
+        scene.setResolutions(resolutions);
+        if (hasDataRef.current) scene.render();
+    }, [resolutions]);
+
     // Feed the scene, then move the camera if the selection changed.
     useEffect(() => {
         const scene = sceneRef.current;
         if (!scene || !features) return;
 
-        scene.setData({features, bounds, politiesById, groupIdsBySubGroupId, currentSlug: currentPolitySlug});
+        scene.setData({features, politiesById, groupIdsBySubGroupId, currentSlug: currentPolitySlug});
 
         // The first geometry to arrive is placed, never animated to: opening
         // straight onto a polity should start there rather than fly there.
@@ -276,7 +286,7 @@ export default function Globe({ dimension, polities, groups, polity }) {
             expand();
             previousPolitySlugRef.current = null;
         }
-    }, [features, bounds, politiesById, groupIdsBySubGroupId, currentPolitySlug]);
+    }, [features, politiesById, groupIdsBySubGroupId, currentPolitySlug]);
 
     function handleDimensionChange(event) {
         const next = event.target.value || '';
