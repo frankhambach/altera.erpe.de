@@ -23,21 +23,18 @@ export function estimateArea(bounds, {viewVector, radius}) {
 /**
  * Polity names, placed so they do not collide.
  *
- * Every label is laid out again whenever the view has changed, because rotating
- * the globe changes which are visible, where they sit and how large their
- * polity appears. There are two ways to measure how large that is:
+ * Every label is laid out again on each render, because moving the globe
+ * changes which are visible, where they sit and how large their polity
+ * appears. How large is estimated (see `estimateArea`) rather than measured
+ * from the projected outline, which would cost about as much as drawing the
+ * globe; the estimate takes a few multiplications per polity. It agrees with
+ * the box around the projected outline to within about a tenth for most
+ * polities. Long and scattered ones differ most, and there the projected box
+ * overstates how much land they cover anyway.
  *
- * - `exact` projects each visible polity's outline and takes its bounding box.
- *   That costs about as much as drawing the globe, so it only runs at rest.
- * - `estimate` scales a box measured once per geometry (see `estimateArea`),
- *   a few multiplications per polity, cheap enough for every frame while the
- *   globe moves. It agrees with the exact box to within about a tenth for most
- *   polities; long and scattered ones differ most. A label keeps its font
- *   size until the globe rests.
- *
- * Both share the anchor, the projected centre of the polity, so a label does
- * not move when the globe comes to rest; at most it changes size slightly or
- * trades places with a neighbour.
+ * Font sizes are whole pixels. A label whose polity grows or shrinks a little
+ * keeps its size until it crosses the next pixel, so the browser does not lay
+ * out its text again on every frame.
  *
  * Labels that are not placed get `display: none`. A transparent label would
  * still be laid out by the browser whenever the globe is redrawn, and with
@@ -78,11 +75,8 @@ export function createLabelLayer(parentSelection) {
             }));
         },
 
-        /**
-         * `scale` is the camera's zoom, `radius` the globe's in pixels and
-         * `measure` either 'exact' or 'estimate'.
-         */
-        render({projection, path, boundsById, isVisible, viewVector, width, height, scale, maxScale, radius, measure = 'exact'}) {
+        /** `scale` is the camera's zoom, `radius` the globe's in pixels. */
+        render({projection, boundsById, isVisible, viewVector, width, height, scale, maxScale, radius}) {
             const placed = [];
             const nextShown = new Map();
 
@@ -92,30 +86,15 @@ export function createLabelLayer(parentSelection) {
             const cutoffArea = Math.min(height, width);
             const minimumArea = cutoffArea + (cutoffArea - scale * cutoffArea) / (maxScale - 1);
 
-            function areaOf(feature, bounds) {
-                if (measure === 'estimate') {
-                    return estimateArea(bounds, {viewVector, radius});
-                }
-
-                const [[x0, y0], [x1, y1]] = path.bounds(feature);
-
-                return (x1 - x0) * (y1 - y0);
-            }
-
             for (const {element, feature, length} of items) {
                 const bounds = boundsById.get(feature.properties.id);
 
                 if (!bounds || !isVisible(bounds, LABEL_VISIBILITY_MARGIN)) continue;
 
-                const area = areaOf(feature, bounds);
+                const area = estimateArea(bounds, {viewVector, radius});
                 if (area < minimumArea) continue;
 
-                // While the globe moves, a label keeps the size it appeared
-                // with. Its estimate changes a little on every frame, and each
-                // new size would make the browser lay out the text again.
-                const keptSize = measure === 'estimate' ? shown.get(element) : undefined;
-                const fontSize = keptSize
-                    ?? Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, (area * 2 / 5000) + MIN_FONT_SIZE));
+                const fontSize = Math.round(Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, (area * 2 / 5000) + MIN_FONT_SIZE)));
 
                 const [x, y] = projection(bounds.centerLonLat) || [];
                 if (!x || !y) continue;
@@ -134,8 +113,13 @@ export function createLabelLayer(parentSelection) {
                 element.setAttribute('x', x);
                 element.setAttribute('y', y);
 
-                if (keptSize === undefined) {
+                const shownSize = shown.get(element);
+
+                if (shownSize !== fontSize) {
                     element.setAttribute('font-size', fontSize);
+                }
+
+                if (shownSize === undefined) {
                     element.style.display = '';
                 }
 

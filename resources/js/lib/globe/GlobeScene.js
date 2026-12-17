@@ -7,9 +7,6 @@ import {createLabelLayer} from '@/lib/globe/LabelLayer';
 import {pickResolution} from '@/lib/globe/resolutions';
 import {labelClasses, polityClasses} from '@/lib/map/classNames';
 
-/** How long the globe has to rest, in milliseconds, before its labels are measured exactly. */
-const LABEL_DELAY = 150;
-
 /**
  * Everything drawn inside the map's <svg>.
  *
@@ -61,9 +58,6 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
     // are bound to the first one that arrived; which one is drawn is decided in
     // each render.
     let resolutions = new Map();
-
-    let drawnView = null;
-    let labelTimer = null;
 
     // Highlight classes live on the <svg>, which React never gives a class to.
     // They have to share one element: the generated stylesheet matches compound
@@ -130,42 +124,17 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         polityLayer.selectAll('path').attr('d', outline);
         selectionLayer.selectAll('path').attr('d', outline);
 
-        function layOutLabels(measure) {
-            labelLayer.render({
-                projection,
-                path: {bounds: ({properties: {id}}) => featurePath.bounds(featuresById.get(id), boundsById.get(id))},
-                boundsById,
-                isVisible,
-                viewVector,
-                width,
-                height,
-                scale: cameraScale,
-                maxScale,
-                radius: scale,
-                measure
-            });
-        }
-
-        // Measuring every visible polity exactly costs about as much as
-        // drawing the globe, so while the view is changing, or has only just
-        // changed, the labels follow an estimate and are measured once the
-        // globe has rested. New data on a resting globe is measured at once.
-        const view = [...camera.rotation, scale, width, height].join();
-        const hasMoved = drawnView !== null && view !== drawnView;
-        drawnView = view;
-
-        clearTimeout(labelTimer);
-
-        if (hasMoved || labelTimer !== null) {
-            layOutLabels('estimate');
-            labelTimer = setTimeout(() => {
-                labelTimer = null;
-                layOutLabels('exact');
-            }, LABEL_DELAY);
-        } else {
-            labelTimer = null;
-            layOutLabels('exact');
-        }
+        labelLayer.render({
+            projection,
+            boundsById,
+            isVisible,
+            viewVector,
+            width,
+            height,
+            scale: cameraScale,
+            maxScale,
+            radius: scale
+        });
     }
 
     return {
@@ -243,7 +212,6 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         },
 
         destroy() {
-            clearTimeout(labelTimer);
             svg.selectAll('*').remove();
         }
     };

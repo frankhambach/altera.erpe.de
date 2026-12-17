@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {addResolution} from '@/hooks/useFeatures';
 import {createGlobeScene} from '@/lib/globe/GlobeScene';
 
@@ -45,18 +45,7 @@ function buildScene() {
 
 const low = addResolution({features: null, resolutions: new Map()}, 0, land(20));
 
-/** The low resolution, with sizes for the estimate that rule every label out. */
-function underestimated() {
-    const [[rank, resolution]] = low.resolutions;
-    const bounds = new Map([...resolution.bounds].map(([id, b]) => [id, {...b, faceArea: 0}]));
-
-    return {features: low.features, resolutions: new Map([[rank, {...resolution, bounds}]])};
-}
-
-beforeEach(() => vi.useFakeTimers());
-
 afterEach(() => {
-    vi.useRealTimers();
     document.body.innerHTML = '';
 });
 
@@ -77,28 +66,11 @@ describe('createGlobeScene labels', () => {
         for (let step = 1; step <= 5; step++) {
             camera.rotation = [step, 0, 0];
             scene.render();
-            vi.advanceTimersByTime(100);
 
             expect(labelsShown()).toBe(true);
             expect(labelX()).not.toBe(previousX);
             previousX = labelX();
         }
-    });
-
-    it('places the labels by estimate while the globe moves and measures them at rest', () => {
-        const {scene, camera, load, labelsShown} = buildScene();
-        load(underestimated());
-        expect(labelsShown()).toBe(true);
-
-        for (let step = 1; step <= 5; step++) {
-            camera.rotation = [step, 0, 0];
-            scene.render();
-            vi.advanceTimersByTime(100);
-            expect(labelsShown()).toBe(false);
-        }
-
-        vi.advanceTimersByTime(100);
-        expect(labelsShown()).toBe(true);
     });
 
     it('keeps the labels when it redraws an unchanged view', () => {
@@ -107,16 +79,6 @@ describe('createGlobeScene labels', () => {
         scene.render();
 
         expect(labelsShown()).toBe(true);
-    });
-
-    it('does not label a scene that has been destroyed', () => {
-        const {scene, camera, load} = buildScene();
-        load(low);
-        camera.rotation = [5, 0, 0];
-        scene.render();
-        scene.destroy();
-
-        expect(vi.getTimerCount()).toBe(0);
     });
 });
 

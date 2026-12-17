@@ -47,13 +47,12 @@ describe('createFeaturePath', () => {
             const {projection, feature, bounds, featurePath} = setUp(center);
 
             expect(points(featurePath(feature, bounds))).toEqual(points(d3.geoPath(projection)(feature)));
-            expect(featurePath.bounds(feature, bounds)).toEqual(d3.geoPath(projection).bounds(feature));
         }
     });
 
     it('cuts a feature off at the horizon', () => {
         const {feature, bounds, featurePath} = setUp([90, 0]);
-        const [, [right]] = featurePath.bounds(feature, bounds);
+        const right = Math.max(...[...points(featurePath(feature, bounds))].map(point => Number(point.split(',')[0])));
 
         expect(right).toBeLessThanOrEqual(900.001);
         // Nothing of it is in view from the other side.

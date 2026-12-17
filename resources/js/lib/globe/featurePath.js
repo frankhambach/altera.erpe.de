@@ -46,8 +46,6 @@ export function createFeaturePath(projection) {
         return pathFor(bounds)(feature);
     }
 
-    featurePath.bounds = (feature, bounds) => pathFor(bounds).bounds(feature);
-
     featurePath.update = () => {
         unclippedProjection
             .translate(projection.translate())

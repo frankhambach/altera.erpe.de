@@ -14,28 +14,27 @@ function feature(id, name, [x, y], size = 400) {
 }
 
 /**
- * Stand-ins for the projection and path generator.
+ * Stand-ins for the projection and the view.
  *
- * The layer only asks two things of them: where a feature's centre lands, and
- * how large its outline is. Supplying those directly keeps the test about label
+ * The layer asks two things: where a feature's centre lands, and how large the
+ * polity is on screen. The projection stub maps the centre straight through,
+ * and every polity faces the viewer on a globe of radius 1, so its estimated
+ * area is its face-on box: `size` squared. That keeps the tests about label
  * placement rather than about map projection.
  */
 function stubs(boundsById) {
     const projection = ([lon, lat]) => [lon, lat];
 
-    const path = {
-        bounds(f) {
-            const {x, y, size} = f._screen;
-            return [[x - size / 2, y - size / 2], [x + size / 2, y + size / 2]];
-        }
-    };
-
-    return {projection, path, boundsById, isVisible: () => true, ...VIEWPORT};
+    return {projection, boundsById, isVisible: () => true, viewVector: [1, 0, 0], radius: 1, ...VIEWPORT};
 }
 
-/** Bounds keyed by id, whose centre the projection stub maps straight through. */
+/** Bounds keyed by id: the centre on screen, and a face-on box of `size` squared. */
 function boundsFor(features) {
-    return new Map(features.map(f => [f.properties.id, {centerLonLat: [f._screen.x, f._screen.y]}]));
+    return new Map(features.map(f => [f.properties.id, {
+        centerLonLat: [f._screen.x, f._screen.y],
+        center: [1, 0, 0],
+        faceArea: f._screen.size * f._screen.size
+    }]));
 }
 
 function render(features, overrides = {}) {
@@ -129,53 +128,37 @@ describe('createLabelLayer', () => {
     });
 });
 
-describe('createLabelLayer while the globe moves', () => {
-    /** Bounds for the estimate: centre facing the viewer, a box of `faceArea`. */
-    function estimatedBounds(features, faceArea) {
-        return new Map(features.map(f => [f.properties.id, {
-            centerLonLat: [f._screen.x, f._screen.y],
-            center: [1, 0, 0],
-            faceArea
-        }]));
-    }
-
-    const estimating = {
-        measure: 'estimate',
-        viewVector: [1, 0, 0],
-        radius: 100,
-        path: {bounds: () => { throw new Error('the estimate must not project outlines'); }}
-    };
-
-    it('sizes the polities by estimate without projecting their outlines', () => {
-        const features = [feature(1, 'Large', [500, 500])];
-
-        expect(visible(render(features, {...estimating, boundsById: estimatedBounds(features, 1)}))).toEqual(['Large']);
-        expect(visible(render(features, {...estimating, boundsById: estimatedBounds(features, 0.001)}))).toEqual([]);
-    });
-
-    it('keeps the font size a label appeared with until the globe rests', () => {
+describe('createLabelLayer on later renders', () => {
+    function layerWith(features) {
         const svg = d3.select(document.body).append('svg');
         const layer = createLabelLayer(svg);
-        const features = [feature(1, 'Steady', [500, 500], 120)];
-        const fontSize = () => svg.select('text').attr('font-size');
 
         layer.setData(features, {classFor: () => 'label'});
-        layer.render({...stubs(boundsFor(features)), ...estimating, boundsById: estimatedBounds(features, 1)});
-        const appeared = fontSize();
 
-        layer.render({...stubs(boundsFor(features)), ...estimating, boundsById: estimatedBounds(features, 0.5)});
-        expect(fontSize()).toBe(appeared);
+        return {svg, layer};
+    }
+
+    it('gives fonts whole pixel sizes', () => {
+        const [result] = render([feature(1, 'Rounded', [500, 500], 97)]);
+
+        expect(Number.isInteger(Number(result.fontSize))).toBe(true);
+    });
+
+    it('resizes a label as its polity grows on screen', () => {
+        const features = [feature(1, 'Growing', [500, 500], 60)];
+        const {svg, layer} = layerWith(features);
 
         layer.render(stubs(boundsFor(features)));
-        expect(fontSize()).not.toBe(appeared);
+        const small = Number(svg.select('text').attr('font-size'));
+
+        layer.render({...stubs(boundsFor(features)), radius: 2});
+        expect(Number(svg.select('text').attr('font-size'))).toBeGreaterThan(small);
     });
 
     it('hides a label once a later layout no longer places it', () => {
-        const svg = d3.select(document.body).append('svg');
-        const layer = createLabelLayer(svg);
         const features = [feature(1, 'Passing', [500, 500])];
+        const {svg, layer} = layerWith(features);
 
-        layer.setData(features, {classFor: () => 'label'});
         layer.render(stubs(boundsFor(features)));
         layer.render({...stubs(boundsFor(features)), isVisible: () => false});
 
