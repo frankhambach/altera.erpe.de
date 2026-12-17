@@ -12,11 +12,14 @@ function overlaps(a, b) {
 /**
  * Polity names, placed so they do not collide.
  *
- * Every label is laid out again on each frame, because rotating the globe
- * changes which are visible, where they sit and how large their polity
- * appears. Placement is greedy in the order the data was given: the first
- * label to claim a patch of screen keeps it, and later ones that would overlap
- * are hidden rather than moved. Callers therefore sort the data by importance
+ * Every label is laid out again whenever the view has changed, because rotating
+ * the globe changes which are visible, where they sit and how large their
+ * polity appears. That is too slow to do while the globe is moving, so the
+ * scene hides the layer until it rests.
+ *
+ * Placement is greedy in the order the data was given: the first label to
+ * claim a patch of screen keeps it, and later ones that would overlap are
+ * hidden rather than moved. Callers therefore sort the data by importance
  * before handing it over — the selected polity first, then by area.
  */
 export function createLabelLayer(parentSelection) {
@@ -33,8 +36,15 @@ export function createLabelLayer(parentSelection) {
                 .attr('class', classFor);
         },
 
+        /** Take the whole layer off the map until the next render. */
+        hide() {
+            layer.style('display', 'none');
+        },
+
         render({projection, path, boundsById, isVisible, width, height, scale, maxScale}) {
             const placed = [];
+
+            layer.style('display', null);
 
             // Below this on-screen area a polity is too small to label. The
             // threshold relaxes as the globe is zoomed in, so detail appears

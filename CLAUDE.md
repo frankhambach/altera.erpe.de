@@ -159,7 +159,7 @@ Highlighting is then one class mutation: polity paths carry `g<id>`/`sg<id>` cla
 
 `features` is whichever geometry arrived first and never changes; the elements, the lookups and the label order come from it. Only the shapes drawn come from `resolutions`.
 
-Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib/globe/culling.js` rejects most of the world with a dot product, and `lib/globe/featurePath.js` uses the same cap to skip d3's horizon clipping, its most expensive step, for everything not near the rim. Labels are culled with an extra margin so they do not appear distorted on the rim.
+Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib/globe/culling.js` rejects most of the world with a dot product, and `lib/globe/featurePath.js` uses the same cap to skip d3's horizon clipping, its most expensive step, for everything not near the rim. The labels are hidden while the view changes and laid out again once it rests, because placing them costs about as much as drawing the globe. They are culled with an extra margin so they do not appear distorted on the rim.
 
 `getBaseScale()` measures the **window**, not the map container, deliberately: the globe keeps its size when the container shrinks to 34vh for the detail panel.
 

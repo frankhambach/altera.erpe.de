@@ -283,7 +283,17 @@ text {
     text-anchor: middle;
     text-transform: uppercase;
     letter-spacing: 0.3em;
-    transition: opacity 0.3s ease;
+}
+
+/* Restarts whenever the layer returns after the globe has come to rest. */
+.labels {
+    animation: labels-appear 0.3s ease;
+}
+
+@keyframes labels-appear {
+    from {
+        opacity: 0;
+    }
 }
 
 

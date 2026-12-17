@@ -1,4 +1,4 @@
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {addResolution} from '@/hooks/useFeatures';
 import {createGlobeScene} from '@/lib/globe/GlobeScene';
 
@@ -37,14 +37,61 @@ function buildScene() {
         camera,
         onDetailNeeded,
         load,
-        outline: () => svgElement.querySelector('.polities path').getAttribute('d')
+        outline: () => svgElement.querySelector('.polities path').getAttribute('d'),
+        labelsShown: () => svgElement.querySelector('.labels').style.display !== 'none'
+            && svgElement.querySelector('.labels text').style.opacity === '1'
     };
 }
 
 const low = addResolution({features: null, resolutions: new Map()}, 0, land(20));
 
+beforeEach(() => vi.useFakeTimers());
+
 afterEach(() => {
+    vi.useRealTimers();
     document.body.innerHTML = '';
+});
+
+describe('createGlobeScene labels', () => {
+    it('labels the first data at once', () => {
+        const {load, labelsShown} = buildScene();
+        load(low);
+
+        expect(labelsShown()).toBe(true);
+    });
+
+    it('hides the labels while the globe moves and restores them at rest', () => {
+        const {scene, camera, load, labelsShown} = buildScene();
+        load(low);
+
+        for (let step = 1; step <= 5; step++) {
+            camera.rotation = [step, 0, 0];
+            scene.render();
+            vi.advanceTimersByTime(100);
+            expect(labelsShown()).toBe(false);
+        }
+
+        vi.advanceTimersByTime(100);
+        expect(labelsShown()).toBe(true);
+    });
+
+    it('keeps the labels when it redraws an unchanged view', () => {
+        const {scene, load, labelsShown} = buildScene();
+        load(low);
+        scene.render();
+
+        expect(labelsShown()).toBe(true);
+    });
+
+    it('does not label a scene that has been destroyed', () => {
+        const {scene, camera, load} = buildScene();
+        load(low);
+        camera.rotation = [5, 0, 0];
+        scene.render();
+        scene.destroy();
+
+        expect(vi.getTimerCount()).toBe(0);
+    });
 });
 
 describe('createGlobeScene geometry', () => {

@@ -7,6 +7,9 @@ import {createLabelLayer} from '@/lib/globe/LabelLayer';
 import {pickResolution} from '@/lib/globe/resolutions';
 import {labelClasses, polityClasses} from '@/lib/map/classNames';
 
+/** How long the globe has to rest, in milliseconds, before it is labelled again. */
+const LABEL_DELAY = 150;
+
 /**
  * Everything drawn inside the map's <svg>.
  *
@@ -59,6 +62,9 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
     // each render.
     let resolutions = new Map();
 
+    let drawnView = null;
+    let labelTimer = null;
+
     // Highlight classes live on the <svg>, which React never gives a class to.
     // They have to share one element: the generated stylesheet matches compound
     // selectors such as `.active-g-all.active-sg139`.
@@ -71,10 +77,23 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
             .trim());
     }
 
+    /**
+     * Hide the labels until the globe has come to rest.
+     *
+     * Placing them means measuring every visible polity and laying out text,
+     * which costs about as much as drawing the globe itself.
+     */
+    function postponeLabels(layOutLabels) {
+        clearTimeout(labelTimer);
+        labelLayer.hide();
+        labelTimer = setTimeout(layOutLabels, LABEL_DELAY);
+    }
+
     function render() {
         const {width, height} = getViewport();
         const baseScale = getBaseScale();
-        const scale = baseScale * camera.scale;
+        const cameraScale = camera.scale;
+        const scale = baseScale * cameraScale;
 
         // The background disc and the shading on top of it.
         svg.selectAll('circle')
@@ -122,16 +141,33 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         polityLayer.selectAll('path').attr('d', outline);
         selectionLayer.selectAll('path').attr('d', outline);
 
-        labelLayer.render({
-            projection,
-            path: {bounds: ({properties: {id}}) => featurePath.bounds(featuresById.get(id), boundsById.get(id))},
-            boundsById,
-            isVisible,
-            width,
-            height,
-            scale: camera.scale,
-            maxScale
-        });
+        function layOutLabels() {
+            clearTimeout(labelTimer);
+            labelTimer = null;
+
+            labelLayer.render({
+                projection,
+                path: {bounds: ({properties: {id}}) => featurePath.bounds(featuresById.get(id), boundsById.get(id))},
+                boundsById,
+                isVisible,
+                width,
+                height,
+                scale: cameraScale,
+                maxScale
+            });
+        }
+
+        // New data arriving on a resting globe is labelled at once. While the
+        // view is changing, or has only just changed, the labels wait.
+        const view = [...camera.rotation, scale, width, height].join();
+        const hasMoved = drawnView !== null && view !== drawnView;
+        drawnView = view;
+
+        if (hasMoved || labelTimer !== null) {
+            postponeLabels(layOutLabels);
+        } else {
+            layOutLabels();
+        }
     }
 
     return {
@@ -195,11 +231,12 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
 
             // Labels are placed greedily, so order is priority: the selected
             // polity first, then largest to smallest.
+            const areas = new Map(features.map(feature => [feature, d3.geoArea(feature)]));
             const byPriority = [
                 ...selected,
                 ...features
                     .filter(feature => feature.properties.slug !== currentSlug)
-                    .sort((a, b) => d3.geoArea(b) - d3.geoArea(a))
+                    .sort((a, b) => areas.get(b) - areas.get(a))
             ];
 
             labelLayer.setData(byPriority, {
@@ -208,6 +245,7 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         },
 
         destroy() {
+            clearTimeout(labelTimer);
             svg.selectAll('*').remove();
         }
     };
