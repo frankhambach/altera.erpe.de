@@ -2,6 +2,7 @@ import * as d3 from 'd3';
 import {lonLatToVector} from '@/lib/geo/vector';
 import {getBaseScale} from '@/lib/geo/viewport';
 import {createVisibilityTest} from '@/lib/globe/culling';
+import {createFeaturePath} from '@/lib/globe/featurePath';
 import {createLabelLayer} from '@/lib/globe/LabelLayer';
 import {labelClasses, polityClasses} from '@/lib/map/classNames';
 
@@ -28,11 +29,11 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
         .rotate([0, -30])
         .clipAngle(90);
 
-    const path = d3.geoPath(projection);
+    const featurePath = createFeaturePath(projection);
 
     svg.append('circle').attr('class', 'background').attr('fill', 'white');
 
-    svg.append('g').attr('class', 'graticules')
+    const graticule = svg.append('g').attr('class', 'graticules')
         .append('path')
         .datum(d3.geoGraticule()())
         .attr('fill', 'none')
@@ -92,17 +93,24 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
             sinVisible: Math.sin(visibleAngle)
         });
 
+        featurePath.update();
+
+        graticule.attr('d', lines => featurePath(lines));
+
         // Returning undefined for a culled feature clears its `d`, so the
         // browser has nothing to rasterise for the far side of the globe.
-        svg.selectAll('path').attr('d', feature => {
-            const bounds = boundsById.get(feature?.properties?.id);
+        function outline(feature) {
+            const bounds = boundsById.get(feature.properties.id);
 
-            return isVisible(bounds) ? path(feature) : undefined;
-        });
+            return isVisible(bounds) ? featurePath(feature, bounds) : undefined;
+        }
+
+        polityLayer.selectAll('path').attr('d', outline);
+        selectionLayer.selectAll('path').attr('d', outline);
 
         labelLayer.render({
             projection,
-            path,
+            path: {bounds: feature => featurePath.bounds(feature, boundsById.get(feature.properties.id))},
             boundsById,
             isVisible,
             width,
@@ -155,7 +163,7 @@ export function createGlobeScene({svgElement, getViewport, camera, maxScale, get
                     .on('mouseout', () => getHandlers().onLeave())
                     .on('click', (event, feature) => getHandlers().onSelect(event, feature)))
                 .attr('class', feature => polityClasses(feature, classContext))
-                .attr('d', path);
+                .attr('d', feature => featurePath(feature, boundsById.get(feature.properties.id)));
 
             const selected = features.filter(feature => feature.properties.slug === currentSlug);
 

@@ -157,7 +157,7 @@ Highlighting is then one class mutation: polity paths carry `g<id>`/`sg<id>` cla
 
 `hooks/useFeatures.js` requests the low- and medium-resolution files in parallel. Responses can arrive in either order, so a resolution gate only ever lets *finer* geometry through — otherwise the smaller coarse file routinely wins on a warm cache and the globe stays blocky. Features and their bounding caps live in one piece of state, so the pairing is a property of the data rather than of when React batches two setters.
 
-Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib/globe/culling.js` rejects most of the world with a dot product, which is what makes redrawing at 60fps affordable. Labels are culled with an extra margin so they do not appear distorted on the rim.
+Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib/globe/culling.js` rejects most of the world with a dot product, and `lib/globe/featurePath.js` uses the same cap to skip d3's horizon clipping, its most expensive step, for everything not near the rim. Labels are culled with an extra margin so they do not appear distorted on the rim.
 
 `getBaseScale()` measures the **window**, not the map container, deliberately: the globe keeps its size when the container shrinks to 34vh for the detail panel.
 
