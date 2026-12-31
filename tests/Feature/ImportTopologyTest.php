@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ShapeKind;
+use App\Models\Polity;
 use App\Models\Shape;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\PendingCommand;
@@ -59,6 +60,38 @@ test('a second import replaces the first', function () {
 
     expect(DB::table('arcs')->count())->toBe(6)
         ->and(Shape::query()->count())->toBe(4);
+});
+
+test('polities take their area from the map', function () {
+    Polity::query()->update(['area_km2' => 7]);
+
+    importTopology(islandOfUnia())->assertSuccessful()->execute();
+
+    // Two cells of ten degrees at the equator, less a lake of two degrees in West.
+    $areas = Polity::query()->pluck('area_km2', 'slug');
+    expect($areas['east'])->toEqualWithDelta(1_224_000, 5_000)
+        ->and($areas['east'] - $areas['west'])->toEqualWithDelta(49_100, 200)
+        ->and($areas['unia'])->toEqualWithDelta($areas['east'] + $areas['west'], 1)
+        ->and($areas['skerry'])->toBe(7, 'It has no land, so the spreadsheet decides.');
+});
+
+test('a member without land counts towards its union with the area it has', function () {
+    $this->world->federation('Dua')->member('Lone', attributes: ['areaKm2' => 40])->member('Unmeasured');
+
+    importTopology(islandOfUnia())->assertSuccessful()->execute();
+
+    expect(Polity::query()->where('slug', 'dua')->value('area_km2'))->toBe(40);
+});
+
+test('the dependency of a country does not count towards its area', function () {
+    $this->world->dependency('Atlantis', of: $this->world->lastPolity());
+    Polity::query()->where('slug', 'skerry')->update(['area_km2' => 7]);
+
+    importTopology(islandOfUnia())->assertSuccessful()->execute();
+
+    $areas = Polity::query()->pluck('area_km2', 'slug');
+    expect($areas['skerry'])->toBe(7)
+        ->and($areas['atlantis'])->toBeGreaterThan(40_000);
 });
 
 test('gaps in the source data are reported', function () {

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\PolityKind;
 use App\Enums\Resolution;
 use App\Enums\ShapeKind;
 use App\Enums\TopologyLayer;
@@ -16,11 +17,13 @@ use App\Support\Topology\Topology;
 use App\Support\Topology\TopologyReader;
 use App\Support\Topology\Waters;
 use Illuminate\Console\Command;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Imports the map: its arcs in four resolutions, and the land, sea and lakes of
- * every atomic polity. Replaces all arcs and shapes.
+ * every atomic polity. Replaces all arcs and shapes, and with them the areas
+ * `import:polities` took from the spreadsheet.
  *
  * Nothing is stored unless the four files are the same map. Gaps in the source
  * data, such as a country without a shape, are reported and do not stop the
@@ -94,6 +97,7 @@ class ImportTopology extends Command
         DB::transaction(function () use ($assembler, $shapes, $topologies) {
             $this->storeArcs($topologies);
             $this->storeShapes(new Measurer($assembler), $shapes);
+            $this->storeAreas();
         });
 
         $this->reportMissingLand($land);
@@ -219,6 +223,32 @@ class ImportTopology extends Command
                 'id' => $number,
                 ...array_map(fn (Topology $topology) => $topology->arcs[$number], $topologies),
             ], $chunk));
+        }
+    }
+
+    /**
+     * Gives every polity the area of its land, and every union the sum of its
+     * members'. A polity without land on the map keeps the spreadsheet's area,
+     * which then also counts towards its union.
+     */
+    private function storeAreas(): void
+    {
+        $joinLand = fn (JoinClause $join) => $join
+            ->on('shapes.polity_id', '=', 'polities.id')
+            ->where('shapes.kind', ShapeKind::Land);
+
+        // Summed before rounding, so that the members' errors do not add up.
+        $members = array_filter(PolityKind::cases(), fn (PolityKind $kind) => $kind->isMember());
+        $unionAreas = DB::table('polities')
+            ->leftJoin('shapes', $joinLand)
+            ->whereIn('polities.kind', $members)
+            ->groupBy('polities.parent_id')
+            ->selectRaw('polities.parent_id, sum(coalesce(shapes.area_km2, polities.area_km2)) as area_km2')
+            ->pluck('area_km2', 'parent_id');
+
+        DB::table('polities')->join('shapes', $joinLand)->update(['polities.area_km2' => DB::raw('round(shapes.area_km2)')]);
+        foreach ($unionAreas->filter() as $unionId => $area) {
+            DB::table('polities')->where('id', $unionId)->update(['area_km2' => (int) round($area)]);
         }
     }
 

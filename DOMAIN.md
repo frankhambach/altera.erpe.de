@@ -39,7 +39,9 @@ dependency or a mandate — anything that governs a patch of the map. It holds:
   its siblings; `fullCode()` writes it `ABC-XY`;
 - a `capital`, stored even where it equals the polity's name;
 - an `area_id` and `region_id`, its own geoscheme placement (§2);
-- `area_km2` and `population`.
+- `area_km2` and `population`. The area is calculated from the map by
+  `import:topology`, and a union's is the sum of its members'. The spreadsheet's
+  value stays only where a polity has no land on the map.
 
 Its names, flag and shapes hang off it (§3, §6). There is no separate
 country or culture: what a place speaks, writes and believes is a set of
