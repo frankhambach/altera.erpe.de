@@ -3,6 +3,7 @@
 use App\Exceptions\InvalidTopology;
 use App\Support\Topology\Assembler;
 use App\Support\Topology\Merger;
+use Tests\Support\PackedArc;
 
 // The map these tests use, drawn by hand. Rings run clockwise, as d3 expects.
 //
@@ -39,7 +40,7 @@ test('a negative arc runs backwards', function () {
 });
 
 test('fractions of a degree survive', function () {
-    $assembler = new Assembler([1 => packPoints([-179.999999, -0.000001], [0.5, 89.123456])]);
+    $assembler = new Assembler([1 => PackedArc::of([-179.999999, -0.000001], [0.5, 89.123456])]);
 
     expect($assembler->ring([1]))->toBe([[-179.999999, -0.000001], [0.5, 89.123456]]);
 });
@@ -64,8 +65,8 @@ test('the outer ring comes first', function () {
 
 test('polygons that touch only at a point stay apart', function () {
     $arcs = [
-        1 => packPoints([0, 0], [0, 1], [1, 1], [1, 0], [0, 0]),
-        2 => packPoints([0, 0], [0, -1], [-1, -1], [-1, 0], [0, 0]),
+        1 => PackedArc::of([0, 0], [0, 1], [1, 1], [1, 0], [0, 0]),
+        2 => PackedArc::of([0, 0], [0, -1], [-1, -1], [-1, 0], [0, 0]),
     ];
 
     expect((new Merger(new Assembler($arcs)))->merge([[[1]]], [[[2]]]))->toBe([[[1]], [[2]]]);
@@ -94,11 +95,11 @@ function eastOfBorder(): array
 function handDrawnArcs(): array
 {
     return [
-        1 => packPoints([10, 0], [10, 10]),
-        2 => packPoints([10, 10], [0, 10], [0, 0], [10, 0]),
-        3 => packPoints([10, 10], [20, 10], [20, 0], [10, 0]),
-        4 => packPoints([3, 3], [5, 3], [5, 5], [3, 5], [3, 3]),
-        5 => packPoints([30, 4], [30, 6], [32, 6], [32, 4], [30, 4]),
+        1 => PackedArc::of([10, 0], [10, 10]),
+        2 => PackedArc::of([10, 10], [0, 10], [0, 0], [10, 0]),
+        3 => PackedArc::of([10, 10], [20, 10], [20, 0], [10, 0]),
+        4 => PackedArc::of([3, 3], [5, 3], [5, 5], [3, 5], [3, 3]),
+        5 => PackedArc::of([30, 4], [30, 6], [32, 6], [32, 4], [30, 4]),
     ];
 }
 
@@ -106,12 +107,6 @@ function handDrawnArcs(): array
 function mergeShapes(array ...$shapes): array
 {
     return (new Merger(new Assembler(handDrawnArcs())))->merge(...$shapes);
-}
-
-/** Packs points given in degrees the way the `arcs` table stores them. */
-function packPoints(array ...$points): string
-{
-    return pack('V*', ...array_map(fn (float $degrees) => (int) round($degrees * 1e6), array_merge(...$points)));
 }
 
 /** @return list<list<int>> */

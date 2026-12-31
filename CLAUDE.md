@@ -58,9 +58,10 @@ php artisan import:languoids {spreadsheet} --dialects=
 php artisan import:scripts {spreadsheet}
 php artisan import:religions {spreadsheet}
 php artisan import:flags {spreadsheet} --directory= --svgCleanerPath=
+php artisan import:topology {full} --high= --medium= --low=
 ```
 
-The globe loads its geometry from `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served from `/storage/geojson/`. Nothing in the code writes these files or fills `arcs` and `shapes`. The files carry polity ids, so a reimport of the polities leaves them outdated and the globe broken.
+The globe loads its geometry from `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served from `/storage/geojson/`. `import:topology` fills `arcs` and `shapes` and is not yet a step of `import:world`; nothing in the code writes the globe's files. They carry polity ids, so a reimport of the polities leaves them outdated and the globe broken.
 
 ### Checking parity between two builds
 

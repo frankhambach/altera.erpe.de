@@ -1,0 +1,156 @@
+<?php
+
+use App\Enums\ShapeKind;
+use App\Models\Shape;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\PendingCommand;
+use Tests\Support\PackedArc;
+use Tests\Support\WorldBuilder;
+
+// A union of two members on one island. West has a lake and no waters of its
+// own at sea; its shore lies in East's. Skerry has no shape, and nobody knows
+// Atlantis.
+
+beforeEach(function () {
+    $this->world = new WorldBuilder;
+    $this->world->region('Kalmar')->area('Isles')
+        ->federation('Unia')->member('West')->member('East')
+        ->independency('Skerry');
+    $this->paths = [];
+});
+
+afterEach(fn () => array_map(unlink(...), $this->paths));
+
+test('the arcs and shapes of the map are stored', function () {
+    importTopology(islandOfUnia())->assertSuccessful()->execute();
+
+    $land = Shape::query()->where('kind', ShapeKind::Land)->with('polity')->get()->keyBy('polity.slug');
+    expect(DB::table('arcs')->orderBy('id')->pluck('id')->all())->toBe([1, 2, 3, 4, 5, 6])
+        ->and(DB::table('arcs')->where('id', 1)->value('low'))->toBe(PackedArc::of([10, 0], [10, 10]))
+        ->and($land->keys()->sort()->values()->all())->toBe(['east', 'west'])
+        ->and($land['east']->polygons)->toEqual([['bbox' => [10, 0, 20, 10], 'rings' => [[1, 3]]]])
+        ->and([$land['east']->west, $land['east']->south, $land['east']->east, $land['east']->north])->toEqual([10, 0, 20, 10])
+        ->and($land['east']->areaKm2)->toBeGreaterThan(1_200_000)
+        ->and($land['east']->centreLon)->toEqualWithDelta(15, 0.001);
+});
+
+test('each resolution keeps its own points', function () {
+    $coarse = islandOfUnia();
+    $coarse['arcs'][4] = [[-5, -5], [30, 20], [0, 0], [-30, -20]];
+
+    importTopology(islandOfUnia(), low: $coarse)->assertSuccessful()->execute();
+
+    $arc = DB::table('arcs')->find(5);
+    expect($arc->full)->toBe($arc->high)
+        ->and($arc->low)->toBe(PackedArc::of([-5, -5], [25, 15], [25, 15], [-5, -5]));
+});
+
+test('waters are at sea or on lakes', function () {
+    importTopology(islandOfUnia())->assertSuccessful()->execute();
+
+    $waters = Shape::query()->whereNot('kind', ShapeKind::Land)->with('polity')->get()
+        ->mapWithKeys(fn (Shape $shape) => [$shape->polity->slug => $shape->kind]);
+    expect($waters->sortKeys()->all())->toBe(['east' => ShapeKind::Sea, 'west' => ShapeKind::Lakes]);
+});
+
+test('a second import replaces the first', function () {
+    importTopology(islandOfUnia())->assertSuccessful()->execute();
+    importTopology(islandOfUnia())->assertSuccessful()->execute();
+
+    expect(DB::table('arcs')->count())->toBe(6)
+        ->and(Shape::query()->count())->toBe(4);
+});
+
+test('gaps in the source data are reported', function () {
+    $file = islandOfUnia();
+    $file['objects']['Biomes'] = ['type' => 'GeometryCollection', 'geometries' => []];
+
+    importTopology($file)
+        ->expectsOutput("Ignoring the unknown layer 'Biomes'")
+        ->expectsOutput("Could not find a polity for Atlantis in 'Unitary States'")
+        ->expectsOutput('No land for Skerry')
+        ->expectsOutput('A shore of West lies in the waters of East')
+        ->doesntExpectOutput('The outline of Unia differs from that of its members')
+        ->assertSuccessful();
+});
+
+test('a union is refused a shape and its outline is compared', function () {
+    $file = islandOfUnia();
+    $file['objects']['Unitary States']['geometries'][0]['id'] = 'Unia';
+    $file['objects']['Federated States']['geometries'][0]['arcs'] = [[1, -3, -1]];
+
+    importTopology($file)
+        ->expectsOutput("Refusing a shape for Unia in 'Unitary States', which is a union of members")
+        ->expectsOutput('The outline of Unia differs from that of its members')
+        ->assertSuccessful();
+});
+
+test('nothing changes if the files are not the same map', function () {
+    importTopology(islandOfUnia())->assertSuccessful()->execute();
+    $other = islandOfUnia();
+    $other['arcs'][0] = [[10, 0], [0, 9]];
+
+    importTopology(islandOfUnia(), low: $other)
+        ->expectsOutputToContain("The resolutions 'full' and 'low' are not the same map.")
+        ->assertFailed()->execute();
+
+    expect(Shape::query()->count())->toBe(4);
+});
+
+test('all four resolutions are needed', function () {
+    $this->artisan('import:topology', ['full' => 'map.topojson', '--high' => 'map.topojson'])
+        ->expectsOutput('Name a file for --medium and --low too.')
+        ->assertFailed();
+});
+
+test('a file without a needed layer is refused', function () {
+    $file = islandOfUnia();
+    unset($file['objects']['Federal States']);
+
+    importTopology($file)->expectsOutput("The files have no layer 'Federal States'.")->assertFailed();
+});
+
+/** Imports a decoded TopoJSON file as every resolution, or another one as the low. */
+function importTopology(array $file, ?array $low = null): PendingCommand
+{
+    $write = function (array $content) {
+        $path = tempnam(sys_get_temp_dir(), 'topology');
+        file_put_contents($path, json_encode($content));
+        test()->paths = [...test()->paths, $path];
+
+        return $path;
+    };
+    $path = $write($file);
+
+    return test()->artisan('import:topology', [
+        'full' => $path, '--high' => $path, '--medium' => $path, '--low' => $low === null ? $path : $write($low),
+    ]);
+}
+
+/** As the source files have it: outer rings counterclockwise, arcs counted from 0. */
+function islandOfUnia(): array
+{
+    $layer = fn (array $shapes) => ['type' => 'GeometryCollection', 'geometries' => array_map(
+        fn (string $name, array $rings) => ['type' => 'Polygon', 'arcs' => $rings, 'id' => $name],
+        array_keys($shapes), $shapes,
+    )];
+
+    return [
+        'type' => 'Topology',
+        'transform' => ['scale' => [1, 1], 'translate' => [0, 0]],
+        'objects' => [
+            'Unitary States' => $layer(['Atlantis' => [[5]]]),
+            'Federal States' => $layer(['West' => [[0, 1], [-4]], 'East' => [[-3, -1]]]),
+            'Federated States' => $layer(['Unia' => [[1, -3], [-4]]]),
+            'Exclusive Economic Zones' => $layer(['East' => [[4], [-2, 2]], 'West' => [[3]]]),
+        ],
+        'arcs' => [
+            [[10, 0], [0, 10]],
+            [[10, 10], [-10, 0], [0, -10], [10, 0]],
+            [[10, 10], [10, 0], [0, -10], [-10, 0]],
+            [[3, 3], [2, 0], [0, 2], [-2, 0], [0, -2]],
+            [[-5, -5], [30, 0], [0, 20], [-30, 0], [0, -20]],
+            [[40, 0], [2, 0], [0, 2], [-2, 0], [0, -2]],
+        ],
+    ];
+}
