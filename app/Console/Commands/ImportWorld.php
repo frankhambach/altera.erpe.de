@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Enums\Resolution;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
@@ -16,15 +15,13 @@ use Illuminate\Support\Facades\File;
  *   "languoids": {"spreadsheet": "GaiaPolyglotta.xlsx", "dialects": "…"},
  *   "scripts": {"spreadsheet": "…"},
  *   "religions": {"spreadsheet": "…"},
- *   "flags": {"spreadsheet": "…", "directory": "…", "svgCleanerPath": "…"},
- *   "geometries": {"low": ["…"], "medium": ["…"], "high": ["…"]}
+ *   "flags": {"spreadsheet": "…", "directory": "…", "svgCleanerPath": "…"}
  * }
  * ```
  *
  * Relative paths are read from the manifest's folder. Importing polities
  * deletes everything that hangs off them, so the importers after it always
- * run too; a section left out is an error rather than a skipped step. So is a
- * resolution left out, whose old file would keep outdated polity ids.
+ * run too; a section left out is an error rather than a skipped step.
  */
 class ImportWorld extends Command
 {
@@ -49,16 +46,9 @@ class ImportWorld extends Command
         $manifest = json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR);
         $this->root = dirname(realpath($path));
 
-        $missing = array_diff([...array_keys(self::STEPS), 'geometries'], array_keys($manifest));
+        $missing = array_diff(array_keys(self::STEPS), array_keys($manifest));
         if ($missing !== []) {
             $this->error('The manifest has no '.implode(', ', $missing).' section.');
-
-            return Command::FAILURE;
-        }
-
-        $missing = array_diff(array_column(Resolution::cases(), 'value'), array_keys($manifest['geometries']));
-        if ($missing !== []) {
-            $this->error('The manifest has no geometries for '.implode(', ', $missing).'.');
 
             return Command::FAILURE;
         }
@@ -74,13 +64,6 @@ class ImportWorld extends Command
             }
 
             if (! $this->runStep($command, $arguments)) {
-                return Command::FAILURE;
-            }
-        }
-
-        foreach ($manifest['geometries'] as $resolution => $files) {
-            $arguments = ['geoJson' => array_map(fn (string $file) => $this->resolve($file), $files), '--resolution' => $resolution];
-            if (! $this->runStep('import:geometries', $arguments)) {
                 return Command::FAILURE;
             }
         }

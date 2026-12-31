@@ -81,11 +81,6 @@ class Polity extends Model
         return $this->parentId === null ? $this->code : "{$this->parent->code}-{$this->code}";
     }
 
-    public function geometries(): HasMany
-    {
-        return $this->hasMany(Geometry::class);
-    }
-
     public function parent(): BelongsTo
     {
         return $this->belongsTo(Polity::class, 'parent_id');
@@ -107,6 +102,12 @@ class Polity extends Model
     public function scopeTopLevel(Builder $query): Builder
     {
         return $query->whereNull('polities.parent_id');
+    }
+
+    /** Its land, and its waters at sea and on lakes; none for a union. */
+    public function shapes(): HasMany
+    {
+        return $this->hasMany(Shape::class);
     }
 
     protected static function booted(): void

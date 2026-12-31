@@ -41,7 +41,7 @@ dependency or a mandate — anything that governs a patch of the map. It holds:
 - an `area_id` and `region_id`, its own geoscheme placement (§2);
 - `area_km2` and `population`.
 
-Its names, flag and geometries hang off it (§3, §6). There is no separate
+Its names, flag and shapes hang off it (§3, §6). There is no separate
 country or culture: what a place speaks, writes and believes is a set of
 assignments on the polity itself (§5).
 
@@ -79,7 +79,7 @@ cannot sit in a confederation, nor an interdependency in a federation.
 - `isMember()` — codependency, interdependency and archidistrict;
 - `isAtomic()` — everything but a union. An atomic polity is a cell of the land
   partition: its land is not the union of other polities' land. Only atomic
-  polities store geometry, and only they are drawn on the globe. A dependency
+  polities have shapes, and only they are drawn on the globe. A dependency
   does not make its parent non-atomic, because it holds land outside the
   parent's.
 - `inheritsPlacement()` — the members (§1.2).
@@ -352,16 +352,17 @@ loaded assignments.
 `attribution`. The artwork is not in the database: `import:flags` cleans each
 SVG and writes it to `storage/app/public/flags/<slug>.svg`.
 
-[`Geometry`](app/Models/Geometry.php) is a `MultiPolygon` in SRID 4326, one per
-polity and [`Resolution`](app/Enums/Resolution.php) (`low`, `medium`, `high`).
-Only atomic polities have geometry (§1.1). `import:geometries` refuses a feature
-naming a union, combines several features naming one polity into one
-geometry, and doubles as the build step for the client map: it rewinds every
-ring to d3-geo's winding convention and writes
-`storage/app/public/geojson/polities.d3.<resolution>.geojson`, one feature per
-atomic polity with its `id`, `name`, `parentName` and `slug`. The globe
-uses all three, `low` for the globe seen whole. Each is
-imported from a source file of its own.
+The map is a topology: each stretch of border or shore is one row in `arcs`, and
+an outline is a list of arcs. The arcs exist in every
+[`Resolution`](app/Enums/Resolution.php) (`low`, `medium`, `high`, `full`) with
+the same end points, so an outline is stored once and drawn in any of them.
+
+[`Shape`](app/Models/Shape.php) is the outline of one thing, and its
+[`ShapeKind`](app/Enums/ShapeKind.php) says which: a polity's `land`, its waters
+at `sea` or on `lakes`, or a `zone`, which belongs to a node instead of a polity.
+Besides its polygons it has an area, a centre and a bounding box, whose west lies
+east of its east where the shape crosses 180° longitude. A shape without polygons
+is a point. Only atomic polities have shapes (§1.1).
 
 ---
 
@@ -425,9 +426,9 @@ distinct in a unique index, so `polities.parent_key` and `names.languoid_key`
 coalesce their nullable column to 0, and the unique indexes use them.
 
 **Deletion.** Geoscheme links and polity parents are `restrict`; flags,
-geometries and assignments cascade from their polity, and edges, closure rows,
-styles and sources from their node. `names` is a morph and has no foreign key
-to what it names: whoever deletes an entity deletes its names
+shapes and assignments cascade from their polity, and edges, closure rows,
+styles, sources and zone shapes from their node. `names` is a morph and has no
+foreign key to what it names: whoever deletes an entity deletes its names
 ([`ResetsTables`](app/Console/Concerns/ResetsTables.php) does it for the
 importers).
 

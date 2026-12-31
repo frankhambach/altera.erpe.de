@@ -64,8 +64,8 @@ enum PolityKind: string
 
     /**
      * Whether a polity of this kind is a cell of the land partition: its land is
-     * not the union of other polities' land. Only atomic polities store
-     * geometry, and only they are drawn on the globe.
+     * not the union of other polities' land. Only atomic polities have
+     * shapes, and only they are drawn on the globe.
      *
      * A dependency does not make its parent non-atomic, because it holds land
      * outside the parent's.

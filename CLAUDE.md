@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A site about Altera, a fictional world. Its main feature is `/explore/globe`: a D3 orthographic globe of ~1,570 polities, rendered as SVG inside React, which can be coloured by different dimensions (federations, regions, languages, scripts) and drilled into for per-polity detail.
 
-Laravel 13 on PHP 8.5, with Inertia 3 + React 19, built with Vite 8 into `public/build`. Laravel resolves assets through `public/build/manifest.json`, and Inertia hashes the same file into its asset version, so a deployment must ship it. Tailwind 4 is configured in `resources/css/app.css`; there is no Tailwind or PostCSS config file. Client-rendered only — there is no Inertia SSR entry point. MariaDB 11.8, with `matanyadaev/laravel-eloquent-spatial` for polity geometry. Locally, PHP comes from Laravel Herd and MariaDB from its own installer.
+Laravel 13 on PHP 8.5, with Inertia 3 + React 19, built with Vite 8 into `public/build`. Laravel resolves assets through `public/build/manifest.json`, and Inertia hashes the same file into its asset version, so a deployment must ship it. Tailwind 4 is configured in `resources/css/app.css`; there is no Tailwind or PostCSS config file. Client-rendered only — there is no Inertia SSR entry point. MariaDB 11.8; the map is stored in it as a topology, not in spatial columns. Locally, PHP comes from Laravel Herd and MariaDB from its own installer.
 
 ## Commands
 
@@ -58,11 +58,9 @@ php artisan import:languoids {spreadsheet} --dialects=
 php artisan import:scripts {spreadsheet}
 php artisan import:religions {spreadsheet}
 php artisan import:flags {spreadsheet} --directory= --svgCleanerPath=
-php artisan import:geometries {geoJson...} --resolution=low|medium|high
-php artisan remove:geometries
 ```
 
-`import:geometries` is also the build step for the map's client-side geometry: it writes `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served to the browser from `/storage/geojson/`. The globe uses all three; the source files arrive already simplified, one per resolution. All of these files carry polity ids, so they must come from the same import as the database.
+The globe loads its geometry from `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served from `/storage/geojson/`. Nothing in the code writes these files or fills `arcs` and `shapes`. The files carry polity ids, so a reimport of the polities leaves them outdated and the globe broken.
 
 ### Checking parity between two builds
 
@@ -86,7 +84,7 @@ The slim structure Laravel 11 introduced: `bootstrap/app.php` configures routing
 
 **A polity is anything that governs a patch of the map**, in one table: `Polity` with a `PolityKind` — independency, mandate, federation, confederation, the three member kinds (codependency, interdependency, archidistrict) and dependency. Members and dependencies have a `parent_id`. The kind determines the self-rule (derived, never stored), the allowed parent kinds, and the placement: a member takes its area and region from its union; every other kind, a dependency included, places itself.
 
-**Unions are not drawn.** Federations and confederations are the only non-atomic kinds (`PolityKind::isAtomic()`): their land is their members'. Only atomic polities store geometry, and only they appear on the globe. A union still has names, a flag and assignments; its language is a `lingua_franca`, not a `primary`.
+**Unions are not drawn.** Federations and confederations are the only non-atomic kinds (`PolityKind::isAtomic()`): their land is their members'. Only atomic polities have shapes, and only they appear on the globe. A union still has names, a flag and assignments; its language is a `lingua_franca`, not a `primary`.
 
 **The geoscheme is landmass → continent → region → quarter → area → polity.** `quarter` is the one nullable link: a few areas span regions, so they have no quarter and their polities each carry their own region. That is why `polities` stores both `area_id` and `region_id`.
 
@@ -165,12 +163,12 @@ Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib
 
 ## Things that will bite you
 
-- **d3-geo polygon winding.** A ring wound the wrong way is still a valid polygon — it means the whole sphere *minus* that shape, and silently yields a centroid on the far side and a bounding box covering the viewport. `import:geometries` rewinds on import; test fixtures must be wound correctly by hand.
+- **d3-geo polygon winding.** A ring wound the wrong way is still a valid polygon — it means the whole sphere *minus* that shape, and silently yields a centroid on the far side and a bounding box covering the viewport. Test fixtures must be wound correctly by hand.
 - **`names` has no foreign key.** It is a morph, so deleting a polity, a geoscheme level or a node leaves its names behind. Delete them explicitly; the importers do it through `App\Console\Concerns\ResetsTables`.
-- **`import:polities` invalidates everything after it.** It deletes and recreates every polity, so assignments, flags and geometries go with them. Run `import:world`, which always runs the later steps too, rather than `import:polities` alone.
+- **`import:polities` invalidates everything after it.** It deletes and recreates every polity, so assignments, flags and shapes go with them. Run `import:world`, which always runs the later steps too, rather than `import:polities` alone.
 - **`nodes.kind` is a cache.** Never write it anywhere but `NodeGraph::rebuild()`, and call `rebuild()` after changing a dimension's nodes or edges — until then the closure and the kinds describe the old graph.
 - **NULL in a unique index.** MySQL and MariaDB treat NULLs as distinct, so `polities.parent_key` and `names.languoid_key` are generated columns coalescing to 0. Unique lookups and `updateOrCreate` keys must use the real columns; the generated ones are read-only.
-- **`updateOrCreate` keys are raw column names.** The first array goes into the `WHERE` as written, so camelCase keys fail in SQL even though the model is camelCased. Write through a relation (`$polity->geometries()->updateOrCreate(['resolution' => …], …)`) or use snake_case keys.
+- **`updateOrCreate` keys are raw column names.** The first array goes into the `WHERE` as written, so camelCase keys fail in SQL even though the model is camelCased. Write through a relation (`$polity->shapes()->updateOrCreate(['kind' => …], …)`) or use snake_case keys.
 - **The `names` collation ignores case, accents and trailing spaces.** Source files rely on it (`germany`, `He'Sapa`); `PolityDirectory` falls back to a collation query when an exact match fails.
 - **`Artisan::call` reuses command instances** within one process, as `import:world` does. A command must reset its state in `handle()`.
 - **`php artisan serve` drops environment variables set on the command line.** Herd's `php.ini` puts the environment into `$_ENV`, and `serve` passes only a short allowlist on to the PHP server it starts, so `DB_DATABASE=other php artisan serve` still serves the database named in `.env`. To override one, run PHP's server directly from `public/`: `php -S 127.0.0.1:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php`.
