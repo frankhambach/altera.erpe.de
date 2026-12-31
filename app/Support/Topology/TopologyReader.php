@@ -8,6 +8,10 @@ use JsonException;
 /**
  * Reads TopoJSON files.
  *
+ * The source files wind their rings the opposite way from what d3 expects, for
+ * which such a ring encloses the whole globe except the shape. They are reversed
+ * here, once, so that nothing that uses them has to.
+ *
  * Decoding the JSON of the full map takes several hundred megabytes for a
  * moment, so a caller has to allow for that. Files are read one after the
  * other, and what remains of each is small.
@@ -141,9 +145,18 @@ class TopologyReader
                 }
             });
 
-            $shapes[$name] = $polygons;
+            $shapes[$name] = array_map(fn (array $rings) => array_map($this->reverse(...), $rings), $polygons);
         }
 
         return $shapes;
+    }
+
+    /**
+     * @param  list<int>  $ring
+     * @return list<int>
+     */
+    private function reverse(array $ring): array
+    {
+        return array_map(fn (int $arc) => -$arc, array_reverse($ring));
     }
 }

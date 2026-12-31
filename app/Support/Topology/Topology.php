@@ -14,7 +14,8 @@ use App\Enums\TopologyLayer;
  *
  * A layer maps the name of each shape to its polygons, a polygon is a list of
  * rings, and a ring is a list of arc numbers. A negative number means the ring
- * follows that arc backwards. PHP turns a name such as `15` into an integer
+ * follows that arc backwards. Rings run in the direction d3 expects, the outer
+ * one clockwise and holes counterclockwise. PHP turns a name such as `15` into an integer
  * key, so cast names to strings before comparing them.
  */
 final readonly class Topology

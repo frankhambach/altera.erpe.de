@@ -39,11 +39,11 @@ test('a shape must be an area', function () {
     (new TopologyReader)->parse(json_encode($file));
 })->throws(InvalidTopology::class, "The shape 'West' in 'Unitary States' is neither a polygon nor a multipolygon.");
 
-test('arcs are numbered from one and a minus sign reverses them', function () {
+test('arcs are numbered from one, and rings are reversed for d3', function () {
     $topology = (new TopologyReader)->parse(json_encode(twoSquares()));
 
     expect(array_keys($topology->arcs))->toBe([1, 2, 3])
-        ->and($topology->layers['Unitary States'])->toBe(['West' => [[[1, 2]]], 'East' => [[[-1, 3]]]]);
+        ->and($topology->layers['Unitary States'])->toBe(['West' => [[[-2, -1]]], 'East' => [[[-3, 1]]]]);
 });
 
 test('arcs hold absolute coordinates in millionths of a degree', function () {
