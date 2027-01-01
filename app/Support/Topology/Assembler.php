@@ -29,6 +29,24 @@ final readonly class Assembler
     }
 
     /**
+     * The points of one arc as longitude and latitude in degrees, in the
+     * direction its sign gives.
+     *
+     * @return list<array{float, float}>
+     */
+    public function line(int $arc): array
+    {
+        // `l` reads the machine's own byte order, because PHP has no code for
+        // signed little-endian integers. Every machine in use is little-endian.
+        $points = array_map(
+            fn (array $point) => [$point[0] / self::UNITS_PER_DEGREE, $point[1] / self::UNITS_PER_DEGREE],
+            array_chunk(unpack('l*', $this->arcs[abs($arc)]), 2),
+        );
+
+        return $arc > 0 ? $points : array_reverse($points);
+    }
+
+    /**
      * @param  list<list<list<int>>>  $polygons
      * @return list<list<list<array{float, float}>>> the coordinates of a GeoJSON multipolygon
      */
@@ -48,7 +66,7 @@ final readonly class Assembler
     {
         $ring = [];
         foreach ($arcs as $arc) {
-            $points = $this->points($arc);
+            $points = $this->line($arc);
             // An arc starts where the one before it ended.
             foreach ($ring === [] ? $points : array_slice($points, 1) as $point) {
                 $ring[] = $point;
@@ -56,18 +74,5 @@ final readonly class Assembler
         }
 
         return $ring;
-    }
-
-    /** @return list<array{float, float}> */
-    private function points(int $arc): array
-    {
-        // `l` reads the machine's own byte order, because PHP has no code for
-        // signed little-endian integers. Every machine in use is little-endian.
-        $points = array_map(
-            fn (array $point) => [$point[0] / self::UNITS_PER_DEGREE, $point[1] / self::UNITS_PER_DEGREE],
-            array_chunk(unpack('l*', $this->arcs[abs($arc)]), 2),
-        );
-
-        return $arc > 0 ? $points : array_reverse($points);
     }
 }

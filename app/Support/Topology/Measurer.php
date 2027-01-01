@@ -149,30 +149,30 @@ final readonly class Measurer
     }
 
     /**
-     * The length of some arcs in km on the WGS 84 ellipsoid. They need not be
+     * The length of some lines in km on the WGS 84 ellipsoid. They need not be
      * connected.
      *
-     * @param  list<int>  $arcs
+     * @param  list<list<array{float, float}>>  $lines
      */
-    public function length(array $arcs): float
+    public function length(array $lines): float
     {
-        return array_sum(array_column($this->segments($arcs), 0));
+        return array_sum(array_column($this->segments($lines), 0));
     }
 
     /**
-     * The middle of some arcs, as longitude and latitude: the mean of their
+     * The middle of some lines, as longitude and latitude: the mean of their
      * points, weighted by length. It need not lie on any of them: that of a
      * border all around a country lies inside it.
      *
-     * @param  non-empty-list<int>  $arcs
+     * @param  non-empty-list<list<array{float, float}>>  $lines
      * @return array{float, float}
      */
-    public function middle(array $arcs): array
+    public function middle(array $lines): array
     {
         // Added up as vectors, so that points on both sides of 180° do not
         // average to the far side of the globe.
         $sum = [0.0, 0.0, 0.0];
-        foreach ($this->segments($arcs) as [$length, $longitude, $latitude]) {
+        foreach ($this->segments($lines) as [$length, $longitude, $latitude]) {
             $sum[0] += $length * cos($latitude) * cos($longitude);
             $sum[1] += $length * cos($latitude) * sin($longitude);
             $sum[2] += $length * sin($latitude);
@@ -204,19 +204,19 @@ final readonly class Measurer
     }
 
     /**
-     * The straight pieces between the points of some arcs. Each is measured
+     * The straight pieces between the points of some lines. Each is measured
      * with the curvature of the ellipsoid at its middle, which is exact enough
      * for the short pieces a map is made of.
      *
-     * @param  list<int>  $arcs
+     * @param  list<list<array{float, float}>>  $lines
      * @return list<array{float, float, float}> length in km, and the longitude and latitude of its middle in radians
      */
-    private function segments(array $arcs): array
+    private function segments(array $lines): array
     {
         $segments = [];
-        foreach ($arcs as $arc) {
+        foreach ($lines as $line) {
             $previous = null;
-            foreach ($this->assembler->ring([$arc]) as [$longitude, $latitude]) {
+            foreach ($line as [$longitude, $latitude]) {
                 $point = [deg2rad($longitude), deg2rad($latitude)];
                 if ($previous !== null) {
                     $middle = ($point[1] + $previous[1]) / 2;

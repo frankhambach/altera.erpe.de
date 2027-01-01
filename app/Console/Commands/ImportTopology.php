@@ -99,12 +99,12 @@ class ImportTopology extends Command
         $shapes = [ShapeKind::Land->value => $land, ...$waters->split()];
 
         $measurer = new Measurer($assembler);
-        $borders = DB::transaction(function () use ($measurer, $shapes, $topologies) {
+        $borders = DB::transaction(function () use ($assembler, $measurer, $shapes, $topologies) {
             $this->storeArcs($topologies);
             $this->storeShapes($measurer, $shapes);
             $this->storeAreas();
 
-            return $this->storeBorders($measurer, $shapes);
+            return $this->storeBorders(new Borders($assembler), $measurer, $shapes);
         });
 
         $this->reportMissingLand($land);
@@ -268,7 +268,7 @@ class ImportTopology extends Command
      * @param  array<string, array<int, list<list<list<int>>>>>  $shapes  kind => polity id => polygons
      * @return array<string, int> kind => number of borders, each counted once
      */
-    private function storeBorders(Measurer $measurer, array $shapes): array
+    private function storeBorders(Borders $borders, Measurer $measurer, array $shapes): array
     {
         DB::table('borders')->delete();
 
@@ -277,19 +277,17 @@ class ImportTopology extends Command
         foreach (BorderKind::cases() as $kind) {
             $polities = $shapes[$kind->shapeKind()->value];
             $rows = [];
-            foreach ((new Borders)->between($polities) as $polityId => $neighbours) {
+            foreach ($borders->between($polities) as [$polityId, $neighbourId, $lines]) {
                 // Seen from the land even at sea; only a polity without any is
                 // seen from the middle of its waters.
                 $centres[$polityId] ??= $measurer->centre($shapes[ShapeKind::Land->value][$polityId] ?? $polities[$polityId]);
-                foreach ($neighbours as $neighbourId => $arcs) {
-                    $rows[] = [
-                        'bearing' => $measurer->bearing($centres[$polityId], $measurer->middle($arcs)),
-                        'kind' => $kind->value,
-                        'length_km' => $measurer->length($arcs),
-                        'neighbour_id' => $neighbourId,
-                        'polity_id' => $polityId,
-                    ];
-                }
+                $rows[] = [
+                    'bearing' => $measurer->bearing($centres[$polityId], $measurer->middle($lines)),
+                    'kind' => $kind->value,
+                    'length_km' => $measurer->length($lines),
+                    'neighbour_id' => $neighbourId,
+                    'polity_id' => $polityId,
+                ];
             }
             foreach (array_chunk($rows, self::BORDERS_PER_INSERT) as $chunk) {
                 DB::table('borders')->insert($chunk);

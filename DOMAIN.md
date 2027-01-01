@@ -374,8 +374,9 @@ connect to the open ocean are `sea`, the others `lakes`, so a polity without a
 
 [`Border`](app/Models/Border.php) says who borders whom, and its
 [`BorderKind`](app/Enums/BorderKind.php) where: on `land`, at `sea` or on a
-`lake`. Two polities are neighbours where their shapes share an arc. Each border
-has two rows, one from each side, with its length and its bearing: the direction
+`lake`. Two polities are neighbours where their shapes share an arc, or where they
+meet at 180° longitude: the source map cuts every shape there, so what meets on
+that line has no arc in common. Each border has two rows, one from each side, with its length and its bearing: the direction
 from the centre of that polity's land to the middle of the border, in degrees
 clockwise from north. The bearing means little where a neighbour surrounds the
 polity. `import:topology` derives the borders from the full resolution; like

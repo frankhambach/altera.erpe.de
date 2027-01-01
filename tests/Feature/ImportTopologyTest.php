@@ -108,6 +108,25 @@ test('neighbours at sea and on a lake have borders of their own kind', function 
         ->and($lake->bearing)->toEqualWithDelta(270, 10);
 });
 
+test('countries that meet at 180° are neighbours, the halves of one country are not', function () {
+    // Skerry lies on both sides of the cut; Atlantis meets it from the east.
+    $this->world->independency('Atlantis');
+    $file = islandOfUnia();
+    $file['arcs'][] = [[178, 0], [2, 0], [0, 4], [-2, 0], [0, -4]];
+    $file['arcs'][] = [[-180, 0], [2, 0], [0, 2], [-2, 0], [0, -2]];
+    $file['arcs'][5] = [[-180, 2], [2, 0], [0, 2], [-2, 0], [0, -2]];
+    $file['objects']['Unitary States']['geometries'][] = ['type' => 'MultiPolygon', 'arcs' => [[[6]], [[7]]], 'id' => 'Skerry'];
+
+    importTopology($file)->assertSuccessful()->execute();
+
+    $borders = Border::query()->with('neighbour', 'polity')->get()->keyBy('polity.slug');
+    expect($borders->keys()->sort()->values()->all())->toBe(['atlantis', 'east', 'skerry', 'west'])
+        ->and($borders['skerry']->neighbour->slug)->toBe('atlantis')
+        ->and($borders['skerry']->lengthKm)->toEqualWithDelta(221.1, 0.1)
+        ->and($borders['atlantis']->lengthKm)->toEqualWithDelta(221.1, 0.1)
+        ->and($borders['atlantis']->bearing)->toEqualWithDelta(270, 2);
+});
+
 test('a second import replaces the first', function () {
     importTopology(islandOfUnia())->assertSuccessful()->execute();
     importTopology(islandOfUnia())->assertSuccessful()->execute();

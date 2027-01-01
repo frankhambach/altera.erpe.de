@@ -69,8 +69,10 @@ test('the box around several polygons takes the shorter way around the globe', f
 ]);
 
 test('a border has its length on the ellipsoid', function (array $from, array $to, float $length) {
-    expect(measurerOf($from, $to)->length([1]))->toEqualWithDelta($length, 0.01)
-        ->and(measurerOf($from, $to)->length([-1]))->toEqualWithDelta($length, 0.01);
+    $measurer = new Measurer(new Assembler([]));
+
+    expect($measurer->length([[$from, $to]]))->toEqualWithDelta($length, 0.01)
+        ->and($measurer->length([[$to, $from]]))->toEqualWithDelta($length, 0.01);
 })->with([
     'a degree along the equator' => [[0, 0], [1, 0], 111.32],
     'a degree north from the equator' => [[0, 0], [0, 1], 110.57],
@@ -78,26 +80,20 @@ test('a border has its length on the ellipsoid', function (array $from, array $t
     'a degree south from 60° south' => [[0, -60], [0, -61], 111.42],
 ]);
 
-test('the length of a border adds up arcs that do not touch', function () {
-    $measurer = new Measurer(new Assembler([
-        1 => PackedArc::of([0, 0], [1, 0]),
-        2 => PackedArc::of([5, 0], [6, 0], [7, 0]),
-    ]));
-
-    expect($measurer->length([1, -2]))->toEqualWithDelta(3 * 111.32, 0.01);
+test('the length of a border adds up lines that do not touch', function () {
+    expect((new Measurer(new Assembler([])))->length([[[0, 0], [1, 0]], [[7, 0], [6, 0], [5, 0]]]))
+        ->toEqualWithDelta(3 * 111.32, 0.01);
 });
 
 test('the middle of a border is weighted by length, not by points', function () {
-    expect(measurerOf([0, 0], [0.1, 0], [0.2, 0], [0.3, 0], [2, 0])->middle([1]))->toEqualWithDelta([1, 0], 0.0001);
+    expect((new Measurer(new Assembler([])))->middle([[[0, 0], [0.1, 0], [0.2, 0], [0.3, 0], [2, 0]]]))
+        ->toEqualWithDelta([1, 0], 0.0001);
 });
 
 test('the middle of a border on both sides of 180° lies between them', function () {
-    $measurer = new Measurer(new Assembler([
-        1 => PackedArc::of([178, 0], [179, 0]),
-        2 => PackedArc::of([-179, 0], [-178, 0]),
-    ]));
+    $middle = (new Measurer(new Assembler([])))->middle([[[178, 0], [179, 0]], [[-179, 0], [-178, 0]]]);
 
-    expect(abs($measurer->middle([1, 2])[0]))->toEqualWithDelta(180, 0.000001);
+    expect(abs($middle[0]))->toEqualWithDelta(180, 0.000001);
 });
 
 test('a bearing counts clockwise from north', function (array $from, array $to, float $bearing) {
