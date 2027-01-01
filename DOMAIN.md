@@ -366,6 +366,12 @@ Besides its polygons it has an area, a centre and a bounding box, whose west lie
 east of its east where the shape crosses 180° longitude. A shape without polygons
 is a point. Only atomic polities have shapes (§1.1).
 
+`import:topology` fills both from the source map, whose layers name the polities.
+A shape naming a union is refused, and a union's outline in the source is only
+compared with its members'. The source keeps all waters in one layer; those that
+connect to the open ocean are `sea`, the others `lakes`, so a polity without a
+`sea` shape is landlocked.
+
 ---
 
 ## 7. Dimensions and the map

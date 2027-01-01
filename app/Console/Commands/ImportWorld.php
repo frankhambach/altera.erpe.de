@@ -15,23 +15,36 @@ use Illuminate\Support\Facades\File;
  *   "languoids": {"spreadsheet": "GaiaPolyglotta.xlsx", "dialects": "…"},
  *   "scripts": {"spreadsheet": "…"},
  *   "religions": {"spreadsheet": "…"},
- *   "flags": {"spreadsheet": "…", "directory": "…", "svgCleanerPath": "…"}
+ *   "flags": {"spreadsheet": "…", "directory": "…", "svgCleanerPath": "…"},
+ *   "topology": {"full": "…", "high": "…", "medium": "…", "low": "…"}
  * }
  * ```
  *
  * Relative paths are read from the manifest's folder. Importing polities
  * deletes everything that hangs off them, so the importers after it always
- * run too; a section left out is an error rather than a skipped step.
+ * run too; a section left out is an error rather than a skipped step. So is a
+ * file that a step cannot do without.
  */
 class ImportWorld extends Command
 {
-    /** The steps, in order, with the options each passes on. */
+    /** Entries a section must have. The rest are optional. */
+    private const REQUIRED = [
+        'polities' => ['spreadsheet'],
+        'languoids' => ['spreadsheet'],
+        'scripts' => ['spreadsheet'],
+        'religions' => ['spreadsheet'],
+        'flags' => ['spreadsheet'],
+        'topology' => ['full', 'high', 'medium', 'low'],
+    ];
+
+    /** The steps, in order, with the argument and the options each passes on. */
     private const STEPS = [
-        'polities' => ['import:polities', ['officialNames', 'representations']],
-        'languoids' => ['import:languoids', ['dialects']],
-        'scripts' => ['import:scripts', []],
-        'religions' => ['import:religions', []],
-        'flags' => ['import:flags', ['directory', 'svgCleanerPath']],
+        'polities' => ['import:polities', 'spreadsheet', ['officialNames', 'representations']],
+        'languoids' => ['import:languoids', 'spreadsheet', ['dialects']],
+        'scripts' => ['import:scripts', 'spreadsheet', []],
+        'religions' => ['import:religions', 'spreadsheet', []],
+        'flags' => ['import:flags', 'spreadsheet', ['directory', 'svgCleanerPath']],
+        'topology' => ['import:topology', 'full', ['high', 'medium', 'low']],
     ];
 
     protected $description = 'Import the whole world from a manifest of source files';
@@ -53,9 +66,19 @@ class ImportWorld extends Command
             return Command::FAILURE;
         }
 
-        foreach (self::STEPS as $key => [$command, $options]) {
+        // Checked before the first step, which already deletes the old world.
+        foreach (self::REQUIRED as $key => $entries) {
+            $missing = array_diff($entries, array_keys($manifest[$key]));
+            if ($missing !== []) {
+                $this->error("The section '$key' of the manifest names no ".implode(', ', $missing).'.');
+
+                return Command::FAILURE;
+            }
+        }
+
+        foreach (self::STEPS as $key => [$command, $argument, $options]) {
             $section = $manifest[$key];
-            $arguments = ['spreadsheet' => $this->resolve($section['spreadsheet'])];
+            $arguments = [$argument => $this->resolve($section[$argument])];
             foreach ($options as $option) {
                 if (isset($section[$option])) {
                     // The cleaner is a program on the PATH or a path of its own.

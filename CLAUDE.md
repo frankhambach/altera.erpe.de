@@ -44,7 +44,7 @@ Existing `no-undef` hits for `route` are not bugs — that is Ziggy's runtime gl
 
 ### Importing world data
 
-Content arrives as spreadsheets and GeoJSON, not fixtures or seeders. Import everything at once from a JSON manifest naming the files (the format is in `ImportWorld`'s docblock):
+Content arrives as spreadsheets and TopoJSON, not fixtures or seeders. Import everything at once from a JSON manifest naming the files (the format is in `ImportWorld`'s docblock):
 
 ```bash
 php artisan import:world {manifest.json}
@@ -61,7 +61,9 @@ php artisan import:flags {spreadsheet} --directory= --svgCleanerPath=
 php artisan import:topology {full} --high= --medium= --low=
 ```
 
-The globe loads its geometry from `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served from `/storage/geojson/`. `import:topology` fills `arcs` and `shapes` and is not yet a step of `import:world`; nothing in the code writes the globe's files. They carry polity ids, so a reimport of the polities leaves them outdated and the globe broken.
+The globe loads its geometry from `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served from `/storage/geojson/`. Nothing in the code writes these files. They carry polity ids, so a reimport of the polities leaves them outdated and the globe broken.
+
+`import:topology` reads the map, one topology in four resolutions, into `arcs` and `shapes`, calculates the polities' areas and reports gaps in the source data. It takes about 20 seconds and close to a gigabyte of memory.
 
 ### Checking parity between two builds
 
@@ -92,6 +94,8 @@ The slim structure Laravel 11 introduced: `bootstrap/app.php` configures routing
 **Taxonomies are graphs of nodes.** Languages, scripts, religions and epidoxies share `nodes` and `node_edges`, scoped by subclasses (`Languoid`, `Script`, `Faith`, `Epidoxy`). `node_edges` is the source of truth; `NodeGraph::rebuild()` derives the closure `node_ancestors` and the cached `nodes.kind` (family, genus, branch, lect, dialect, creole). Creoles have several parents, so anything about families or genera goes through the closure.
 
 **Assignments link the two.** An `Assignment` gives a polity a node of one dimension in a role. A composite foreign key keeps the node in its dimension; the model keeps the level assignable (a language, not a family; a sect, not a religion).
+
+**The map is a topology.** `arcs` holds each stretch of border or shore once, in four resolutions, and a `Shape` lists the arcs that outline a polity's land, sea or lakes. `App\Support\Topology` reads the source files, assembles arcs into rings, merges shapes by cancelling the arcs they share, and measures them. Rings are stored in the direction d3 expects.
 
 **Names are one morph table for everything.** `names` holds the short name, official name and three demonym forms of polities, geoscheme levels and nodes, each with a grammatical number, optionally in an in-universe language. Nothing has a `name` column, so name-based lookup runs backwards; the importers use `PolityDirectory`.
 
