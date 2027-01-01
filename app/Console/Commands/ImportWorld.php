@@ -2,7 +2,6 @@
 
 namespace App\Console\Commands;
 
-use App\Enums\Resolution;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
@@ -17,24 +16,35 @@ use Illuminate\Support\Facades\File;
  *   "scripts": {"spreadsheet": "…"},
  *   "religions": {"spreadsheet": "…"},
  *   "flags": {"spreadsheet": "…", "directory": "…", "svgCleanerPath": "…"},
- *   "geometries": {"low": ["…"], "medium": ["…"], "high": ["…"]}
+ *   "topology": {"full": "…", "high": "…", "medium": "…", "low": "…"}
  * }
  * ```
  *
  * Relative paths are read from the manifest's folder. Importing polities
  * deletes everything that hangs off them, so the importers after it always
  * run too; a section left out is an error rather than a skipped step. So is a
- * resolution left out, whose old file would keep outdated polity ids.
+ * file that a step cannot do without.
  */
 class ImportWorld extends Command
 {
-    /** The steps, in order, with the options each passes on. */
+    /** Entries a section must have. The rest are optional. */
+    private const REQUIRED = [
+        'polities' => ['spreadsheet'],
+        'languoids' => ['spreadsheet'],
+        'scripts' => ['spreadsheet'],
+        'religions' => ['spreadsheet'],
+        'flags' => ['spreadsheet'],
+        'topology' => ['full', 'high', 'medium', 'low'],
+    ];
+
+    /** The steps, in order, with the argument and the options each passes on. */
     private const STEPS = [
-        'polities' => ['import:polities', ['officialNames', 'representations']],
-        'languoids' => ['import:languoids', ['dialects']],
-        'scripts' => ['import:scripts', []],
-        'religions' => ['import:religions', []],
-        'flags' => ['import:flags', ['directory', 'svgCleanerPath']],
+        'polities' => ['import:polities', 'spreadsheet', ['officialNames', 'representations']],
+        'languoids' => ['import:languoids', 'spreadsheet', ['dialects']],
+        'scripts' => ['import:scripts', 'spreadsheet', []],
+        'religions' => ['import:religions', 'spreadsheet', []],
+        'flags' => ['import:flags', 'spreadsheet', ['directory', 'svgCleanerPath']],
+        'topology' => ['import:topology', 'full', ['high', 'medium', 'low']],
     ];
 
     protected $description = 'Import the whole world from a manifest of source files';
@@ -49,23 +59,26 @@ class ImportWorld extends Command
         $manifest = json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR);
         $this->root = dirname(realpath($path));
 
-        $missing = array_diff([...array_keys(self::STEPS), 'geometries'], array_keys($manifest));
+        $missing = array_diff(array_keys(self::STEPS), array_keys($manifest));
         if ($missing !== []) {
             $this->error('The manifest has no '.implode(', ', $missing).' section.');
 
             return Command::FAILURE;
         }
 
-        $missing = array_diff(array_column(Resolution::cases(), 'value'), array_keys($manifest['geometries']));
-        if ($missing !== []) {
-            $this->error('The manifest has no geometries for '.implode(', ', $missing).'.');
+        // Checked before the first step, which already deletes the old world.
+        foreach (self::REQUIRED as $key => $entries) {
+            $missing = array_diff($entries, array_keys($manifest[$key]));
+            if ($missing !== []) {
+                $this->error("The section '$key' of the manifest names no ".implode(', ', $missing).'.');
 
-            return Command::FAILURE;
+                return Command::FAILURE;
+            }
         }
 
-        foreach (self::STEPS as $key => [$command, $options]) {
+        foreach (self::STEPS as $key => [$command, $argument, $options]) {
             $section = $manifest[$key];
-            $arguments = ['spreadsheet' => $this->resolve($section['spreadsheet'])];
+            $arguments = [$argument => $this->resolve($section[$argument])];
             foreach ($options as $option) {
                 if (isset($section[$option])) {
                     // The cleaner is a program on the PATH or a path of its own.
@@ -74,13 +87,6 @@ class ImportWorld extends Command
             }
 
             if (! $this->runStep($command, $arguments)) {
-                return Command::FAILURE;
-            }
-        }
-
-        foreach ($manifest['geometries'] as $resolution => $files) {
-            $arguments = ['geoJson' => array_map(fn (string $file) => $this->resolve($file), $files), '--resolution' => $resolution];
-            if (! $this->runStep('import:geometries', $arguments)) {
                 return Command::FAILURE;
             }
         }
