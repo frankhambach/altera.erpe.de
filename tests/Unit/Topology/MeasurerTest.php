@@ -68,6 +68,48 @@ test('the box around several polygons takes the shorter way around the globe', f
     'all around' => [[[-180, -90, 180, -60]], [-180, -90, 180, -60]],
 ]);
 
+test('a border has its length on the ellipsoid', function (array $from, array $to, float $length) {
+    expect(measurerOf($from, $to)->length([1]))->toEqualWithDelta($length, 0.01)
+        ->and(measurerOf($from, $to)->length([-1]))->toEqualWithDelta($length, 0.01);
+})->with([
+    'a degree along the equator' => [[0, 0], [1, 0], 111.32],
+    'a degree north from the equator' => [[0, 0], [0, 1], 110.57],
+    'a degree along 60° north' => [[0, 60], [1, 60], 55.80],
+    'a degree south from 60° south' => [[0, -60], [0, -61], 111.42],
+]);
+
+test('the length of a border adds up arcs that do not touch', function () {
+    $measurer = new Measurer(new Assembler([
+        1 => PackedArc::of([0, 0], [1, 0]),
+        2 => PackedArc::of([5, 0], [6, 0], [7, 0]),
+    ]));
+
+    expect($measurer->length([1, -2]))->toEqualWithDelta(3 * 111.32, 0.01);
+});
+
+test('the middle of a border is weighted by length, not by points', function () {
+    expect(measurerOf([0, 0], [0.1, 0], [0.2, 0], [0.3, 0], [2, 0])->middle([1]))->toEqualWithDelta([1, 0], 0.0001);
+});
+
+test('the middle of a border on both sides of 180° lies between them', function () {
+    $measurer = new Measurer(new Assembler([
+        1 => PackedArc::of([178, 0], [179, 0]),
+        2 => PackedArc::of([-179, 0], [-178, 0]),
+    ]));
+
+    expect(abs($measurer->middle([1, 2])[0]))->toEqualWithDelta(180, 0.000001);
+});
+
+test('a bearing counts clockwise from north', function (array $from, array $to, float $bearing) {
+    expect((new Measurer(new Assembler([])))->bearing($from, $to))->toEqualWithDelta($bearing, 0.000001);
+})->with([
+    'north' => [[10, 10], [10, 20], 0],
+    'east' => [[10, 0], [20, 0], 90],
+    'south' => [[10, 10], [10, -20], 180],
+    'west' => [[10, 0], [0, 0], 270],
+    'east across 180°' => [[179, 0], [-179, 0], 90],
+]);
+
 /** Measures an arc of these points, which must be closed to be a ring. */
 function measurerOf(array ...$points): Measurer
 {

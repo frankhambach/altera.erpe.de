@@ -24,7 +24,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
  * Imports the geoscheme and every polity with its names, and replaces what
- * was there. Polities cascade to their flags, shapes and assignments, so
+ * was there. Polities cascade to their flags, shapes, borders and assignments, so
  * every other importer has to run again afterwards; `import:world` runs them
  * in order.
  */

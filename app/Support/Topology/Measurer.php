@@ -4,7 +4,8 @@ namespace App\Support\Topology;
 
 /**
  * Measures shapes: how large they are, where their centre lies and which part
- * of the globe they span.
+ * of the globe they span. Measures borders: how long they are and where their
+ * middle lies.
  */
 final readonly class Measurer
 {
@@ -38,6 +39,24 @@ final readonly class Measurer
         }
 
         return $sum;
+    }
+
+    /**
+     * The direction in which the great circle from one point to another sets
+     * out, in degrees clockwise from north, from 0 up to but not including 360.
+     *
+     * @param  array{float, float}  $from  longitude and latitude
+     * @param  array{float, float}  $to  longitude and latitude
+     */
+    public function bearing(array $from, array $to): float
+    {
+        $turn = deg2rad($to[0] - $from[0]);
+        [$south, $north] = [deg2rad($from[1]), deg2rad($to[1])];
+        $eastward = sin($turn) * cos($north);
+        $northward = cos($south) * sin($north) - sin($south) * cos($north) * cos($turn);
+
+        // Adding 360 to a tiny negative angle rounds to 360 itself.
+        return fmod(rad2deg(atan2($eastward, $northward)) + 360, 360);
     }
 
     /**
@@ -130,6 +149,39 @@ final readonly class Measurer
     }
 
     /**
+     * The length of some arcs in km on the WGS 84 ellipsoid. They need not be
+     * connected.
+     *
+     * @param  list<int>  $arcs
+     */
+    public function length(array $arcs): float
+    {
+        return array_sum(array_column($this->segments($arcs), 0));
+    }
+
+    /**
+     * The middle of some arcs, as longitude and latitude: the mean of their
+     * points, weighted by length. It need not lie on any of them: that of a
+     * border all around a country lies inside it.
+     *
+     * @param  non-empty-list<int>  $arcs
+     * @return array{float, float}
+     */
+    public function middle(array $arcs): array
+    {
+        // Added up as vectors, so that points on both sides of 180° do not
+        // average to the far side of the globe.
+        $sum = [0.0, 0.0, 0.0];
+        foreach ($this->segments($arcs) as [$length, $longitude, $latitude]) {
+            $sum[0] += $length * cos($latitude) * cos($longitude);
+            $sum[1] += $length * cos($latitude) * sin($longitude);
+            $sum[2] += $length * sin($latitude);
+        }
+
+        return [rad2deg(atan2($sum[1], $sum[0])), rad2deg(atan2($sum[2], hypot($sum[0], $sum[1])))];
+    }
+
+    /**
      * The area between the equator and a latitude, for a strip one radian of
      * longitude wide. Negative in the south.
      */
@@ -149,6 +201,39 @@ final readonly class Measurer
     private function crossProduct(array $a, array $b): array
     {
         return [$a[1] * $b[2] - $a[2] * $b[1], $a[2] * $b[0] - $a[0] * $b[2], $a[0] * $b[1] - $a[1] * $b[0]];
+    }
+
+    /**
+     * The straight pieces between the points of some arcs. Each is measured
+     * with the curvature of the ellipsoid at its middle, which is exact enough
+     * for the short pieces a map is made of.
+     *
+     * @param  list<int>  $arcs
+     * @return list<array{float, float, float}> length in km, and the longitude and latitude of its middle in radians
+     */
+    private function segments(array $arcs): array
+    {
+        $segments = [];
+        foreach ($arcs as $arc) {
+            $previous = null;
+            foreach ($this->assembler->ring([$arc]) as [$longitude, $latitude]) {
+                $point = [deg2rad($longitude), deg2rad($latitude)];
+                if ($previous !== null) {
+                    $middle = ($point[1] + $previous[1]) / 2;
+                    $flattening = 1 - (self::ECCENTRICITY * sin($middle)) ** 2;
+                    $alongParallel = self::EQUATORIAL_RADIUS / sqrt($flattening) * cos($middle);
+                    $alongMeridian = self::EQUATORIAL_RADIUS * (1 - self::ECCENTRICITY ** 2) / $flattening ** 1.5;
+                    $segments[] = [
+                        hypot($alongParallel * ($point[0] - $previous[0]), $alongMeridian * ($point[1] - $previous[1])),
+                        ($point[0] + $previous[0]) / 2,
+                        $middle,
+                    ];
+                }
+                $previous = $point;
+            }
+        }
+
+        return $segments;
     }
 
     /**

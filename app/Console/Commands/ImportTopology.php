@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\BorderKind;
 use App\Enums\PolityKind;
 use App\Enums\Resolution;
 use App\Enums\ShapeKind;
@@ -11,6 +12,7 @@ use App\Models\Polity;
 use App\Support\Import\NameNormalizer;
 use App\Support\Import\PolityDirectory;
 use App\Support\Topology\Assembler;
+use App\Support\Topology\Borders;
 use App\Support\Topology\Measurer;
 use App\Support\Topology\Merger;
 use App\Support\Topology\Topology;
@@ -22,8 +24,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Imports the map: its arcs in four resolutions, and the land, sea and lakes of
- * every atomic polity. Replaces all arcs and shapes, and with them the areas
- * `import:polities` took from the spreadsheet.
+ * every atomic polity. Derives from them who borders whom. Replaces all arcs,
+ * shapes and borders, and the areas `import:polities` took from the spreadsheet.
  *
  * Nothing is stored unless the four files are the same map. Gaps in the source
  * data, such as a country without a shape, are reported and do not stop the
@@ -36,6 +38,8 @@ class ImportTopology extends Command
     /** Arcs per insert. The full resolution averages half a kilobyte an arc. */
     private const ARCS_PER_INSERT = 500;
 
+    private const BORDERS_PER_INSERT = 1000;
+
     /** The layers the import cannot do without. */
     private const REQUIRED_LAYERS = [
         TopologyLayer::ExclusiveEconomicZones,
@@ -44,7 +48,7 @@ class ImportTopology extends Command
         TopologyLayer::UnitaryStates,
     ];
 
-    protected $description = 'Import the arcs of the map and the shapes of the polities, replacing both';
+    protected $description = 'Import the arcs of the map and the shapes and borders of the polities, replacing them all';
 
     protected $signature = 'import:topology
         {full : TopoJSON file at full resolution}
@@ -94,10 +98,13 @@ class ImportTopology extends Command
         $waters = new Waters($land, $this->matchToPolities($topology, TopologyLayer::ExclusiveEconomicZones));
         $shapes = [ShapeKind::Land->value => $land, ...$waters->split()];
 
-        DB::transaction(function () use ($assembler, $shapes, $topologies) {
+        $measurer = new Measurer($assembler);
+        $borders = DB::transaction(function () use ($measurer, $shapes, $topologies) {
             $this->storeArcs($topologies);
-            $this->storeShapes(new Measurer($assembler), $shapes);
+            $this->storeShapes($measurer, $shapes);
             $this->storeAreas();
+
+            return $this->storeBorders($measurer, $shapes);
         });
 
         $this->reportMissingLand($land);
@@ -107,6 +114,9 @@ class ImportTopology extends Command
         $this->info(sprintf('Stored %d arcs', count($topology->arcs)));
         foreach ($shapes as $kind => $polities) {
             $this->info(sprintf("Stored the shape '%s' of %d polities", $kind, count($polities)));
+        }
+        foreach ($borders as $kind => $count) {
+            $this->info(sprintf("Stored %d borders of the kind '%s'", $count, $kind));
         }
 
         return Command::SUCCESS;
@@ -250,6 +260,44 @@ class ImportTopology extends Command
         foreach ($unionAreas->filter() as $unionId => $area) {
             DB::table('polities')->where('id', $unionId)->update(['area_km2' => (int) round($area)]);
         }
+    }
+
+    /**
+     * Stores every border twice, once from each side.
+     *
+     * @param  array<string, array<int, list<list<list<int>>>>>  $shapes  kind => polity id => polygons
+     * @return array<string, int> kind => number of borders, each counted once
+     */
+    private function storeBorders(Measurer $measurer, array $shapes): array
+    {
+        DB::table('borders')->delete();
+
+        $counts = [];
+        $centres = [];
+        foreach (BorderKind::cases() as $kind) {
+            $polities = $shapes[$kind->shapeKind()->value];
+            $rows = [];
+            foreach ((new Borders)->between($polities) as $polityId => $neighbours) {
+                // Seen from the land even at sea; only a polity without any is
+                // seen from the middle of its waters.
+                $centres[$polityId] ??= $measurer->centre($shapes[ShapeKind::Land->value][$polityId] ?? $polities[$polityId]);
+                foreach ($neighbours as $neighbourId => $arcs) {
+                    $rows[] = [
+                        'bearing' => $measurer->bearing($centres[$polityId], $measurer->middle($arcs)),
+                        'kind' => $kind->value,
+                        'length_km' => $measurer->length($arcs),
+                        'neighbour_id' => $neighbourId,
+                        'polity_id' => $polityId,
+                    ];
+                }
+            }
+            foreach (array_chunk($rows, self::BORDERS_PER_INSERT) as $chunk) {
+                DB::table('borders')->insert($chunk);
+            }
+            $counts[$kind->value] = intdiv(count($rows), 2);
+        }
+
+        return $counts;
     }
 
     /** @param  array<string, array<int, list<list<list<int>>>>>  $shapes  kind => polity id => polygons */

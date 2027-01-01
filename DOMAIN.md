@@ -43,7 +43,7 @@ dependency or a mandate — anything that governs a patch of the map. It holds:
   `import:topology`, and a union's is the sum of its members'. The spreadsheet's
   value stays only where a polity has no land on the map.
 
-Its names, flag and shapes hang off it (§3, §6). There is no separate
+Its names, flag, shapes and borders hang off it (§3, §6). There is no separate
 country or culture: what a place speaks, writes and believes is a set of
 assignments on the polity itself (§5).
 
@@ -372,6 +372,15 @@ compared with its members'. The source keeps all waters in one layer; those that
 connect to the open ocean are `sea`, the others `lakes`, so a polity without a
 `sea` shape is landlocked.
 
+[`Border`](app/Models/Border.php) says who borders whom, and its
+[`BorderKind`](app/Enums/BorderKind.php) where: on `land`, at `sea` or on a
+`lake`. Two polities are neighbours where their shapes share an arc. Each border
+has two rows, one from each side, with its length and its bearing: the direction
+from the centre of that polity's land to the middle of the border, in degrees
+clockwise from north. The bearing means little where a neighbour surrounds the
+polity. `import:topology` derives the borders from the full resolution; like
+shapes, they exist for atomic polities only.
+
 ---
 
 ## 7. Dimensions and the map
@@ -434,7 +443,7 @@ distinct in a unique index, so `polities.parent_key` and `names.languoid_key`
 coalesce their nullable column to 0, and the unique indexes use them.
 
 **Deletion.** Geoscheme links and polity parents are `restrict`; flags,
-shapes and assignments cascade from their polity, and edges, closure rows,
+shapes, borders and assignments cascade from their polity, and edges, closure rows,
 styles, sources and zone shapes from their node. `names` is a morph and has no
 foreign key to what it names: whoever deletes an entity deletes its names
 ([`ResetsTables`](app/Console/Concerns/ResetsTables.php) does it for the

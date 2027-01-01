@@ -63,7 +63,7 @@ php artisan import:topology {full} --high= --medium= --low=
 
 The globe loads its geometry from `storage/app/public/geojson/polities.d3.<resolution>.geojson`, served from `/storage/geojson/`. Nothing in the code writes these files. They carry polity ids, so a reimport of the polities leaves them outdated and the globe broken.
 
-`import:topology` reads the map, one topology in four resolutions, into `arcs` and `shapes`, calculates the polities' areas and reports gaps in the source data. It takes about 20 seconds and close to a gigabyte of memory.
+`import:topology` reads the map, one topology in four resolutions, into `arcs` and `shapes`, derives the `borders` between polities, calculates their areas and reports gaps in the source data. It takes about 20 seconds and close to a gigabyte of memory.
 
 ### Checking parity between two builds
 
@@ -95,7 +95,7 @@ The slim structure Laravel 11 introduced: `bootstrap/app.php` configures routing
 
 **Assignments link the two.** An `Assignment` gives a polity a node of one dimension in a role. A composite foreign key keeps the node in its dimension; the model keeps the level assignable (a language, not a family; a sect, not a religion).
 
-**The map is a topology.** `arcs` holds each stretch of border or shore once, in four resolutions, and a `Shape` lists the arcs that outline a polity's land, sea or lakes. `App\Support\Topology` reads the source files, assembles arcs into rings, merges shapes by cancelling the arcs they share, and measures them. Rings are stored in the direction d3 expects.
+**The map is a topology.** `arcs` holds each stretch of border or shore once, in four resolutions, and a `Shape` lists the arcs that outline a polity's land, sea or lakes. `App\Support\Topology` reads the source files, assembles arcs into rings, merges shapes by cancelling the arcs they share, finds borders in those same arcs, and measures both. A `Border` is stored twice, once from each side. Rings are stored in the direction d3 expects.
 
 **Names are one morph table for everything.** `names` holds the short name, official name and three demonym forms of polities, geoscheme levels and nodes, each with a grammatical number, optionally in an in-universe language. Nothing has a `name` column, so name-based lookup runs backwards; the importers use `PolityDirectory`.
 
@@ -170,7 +170,7 @@ Each feature gets a precomputed spherical cap (`lib/geo/featureBounds.js`). `lib
 
 - **d3-geo polygon winding.** A ring wound the wrong way is still a valid polygon — it means the whole sphere *minus* that shape, and silently yields a centroid on the far side and a bounding box covering the viewport. Test fixtures must be wound correctly by hand.
 - **`names` has no foreign key.** It is a morph, so deleting a polity, a geoscheme level or a node leaves its names behind. Delete them explicitly; the importers do it through `App\Console\Concerns\ResetsTables`.
-- **`import:polities` invalidates everything after it.** It deletes and recreates every polity, so assignments, flags and shapes go with them. Run `import:world`, which always runs the later steps too, rather than `import:polities` alone.
+- **`import:polities` invalidates everything after it.** It deletes and recreates every polity, so assignments, flags, shapes and borders go with them. Run `import:world`, which always runs the later steps too, rather than `import:polities` alone.
 - **`nodes.kind` is a cache.** Never write it anywhere but `NodeGraph::rebuild()`, and call `rebuild()` after changing a dimension's nodes or edges — until then the closure and the kinds describe the old graph.
 - **NULL in a unique index.** MySQL and MariaDB treat NULLs as distinct, so `polities.parent_key` and `names.languoid_key` are generated columns coalescing to 0. Unique lookups and `updateOrCreate` keys must use the real columns; the generated ones are read-only.
 - **`updateOrCreate` keys are raw column names.** The first array goes into the `WHERE` as written, so camelCase keys fail in SQL even though the model is camelCased. Write through a relation (`$polity->shapes()->updateOrCreate(['kind' => …], …)`) or use snake_case keys.
