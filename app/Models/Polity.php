@@ -52,6 +52,12 @@ class Polity extends Model
         return $this->hasMany(Assignment::class);
     }
 
+    /** Its borders with its neighbours, as seen from its side; none for a union. */
+    public function borders(): HasMany
+    {
+        return $this->hasMany(Border::class);
+    }
+
     /** Members and dependencies. */
     public function children(): HasMany
     {

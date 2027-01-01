@@ -1,6 +1,8 @@
 <?php
 
+use App\Enums\BorderKind;
 use App\Enums\ShapeKind;
+use App\Models\Border;
 use App\Models\Polity;
 use App\Models\Shape;
 use Illuminate\Support\Facades\DB;
@@ -54,12 +56,84 @@ test('waters are at sea or on lakes', function () {
     expect($waters->sortKeys()->all())->toBe(['east' => ShapeKind::Sea, 'west' => ShapeKind::Lakes]);
 });
 
+test('neighbours on land have a border on each side', function () {
+    importTopology(islandOfUnia())->expectsOutput("Stored 1 borders of the kind 'land'")->assertSuccessful()->execute();
+
+    $borders = Border::query()->with('neighbour', 'polity')->get()->keyBy('polity.slug');
+    expect($borders->keys()->sort()->values()->all())->toBe(['east', 'west'])
+        ->and($borders['west']->kind)->toBe(BorderKind::Land)
+        ->and($borders['west']->neighbour->slug)->toBe('east')
+        ->and($borders['west']->lengthKm)->toEqualWithDelta(1105.9, 1)
+        ->and($borders['west']->bearing)->toEqualWithDelta(90, 2)
+        ->and($borders['east']->neighbour->slug)->toBe('west')
+        ->and($borders['east']->lengthKm)->toEqualWithDelta($borders['west']->lengthKm, 0.000001)
+        ->and($borders['east']->bearing)->toEqualWithDelta(270, 2);
+});
+
+test('the length of a border comes from the full resolution', function () {
+    $coarse = islandOfUnia();
+    $coarse['arcs'][0] = [[10, 0], [9, 5], [-9, 5]];
+
+    importTopology(islandOfUnia(), low: $coarse)->assertSuccessful()->execute();
+
+    expect(Border::query()->first()->lengthKm)->toEqualWithDelta(1105.9, 1);
+});
+
+test('neighbours at sea and on a lake have borders of their own kind', function () {
+    // East gets half of the lake in West, and Skerry a zone all around East's.
+    $file = islandOfUnia();
+    $file['arcs'][3] = [[3, 3], [2, 0], [0, 2]];
+    $file['arcs'][] = [[5, 5], [-2, 0], [0, -2]];
+    $file['arcs'][] = [[5, 5], [-2, -2]];
+    $file['arcs'][] = [[-9, -9], [40, 0], [0, 30], [-40, 0], [0, -30]];
+    $file['objects']['Federal States']['geometries'][0]['arcs'] = [[0, 1], [-7, -4]];
+    $file['objects']['Federated States']['geometries'][0]['arcs'] = [[1, -3], [-7, -4]];
+    $file['objects']['Exclusive Economic Zones']['geometries'] = [
+        ['type' => 'MultiPolygon', 'arcs' => [[[4], [-2, 2]], [[-8, 6]]], 'id' => 'East'],
+        ['type' => 'Polygon', 'arcs' => [[3, 7]], 'id' => 'West'],
+        ['type' => 'Polygon', 'arcs' => [[8], [-5]], 'id' => 'Skerry'],
+    ];
+
+    importTopology($file)->assertSuccessful()->execute();
+
+    $pairs = Border::query()->with('neighbour', 'polity')->get()
+        ->map(fn (Border $border) => "{$border->kind->value}: {$border->polity->slug}, {$border->neighbour->slug}");
+    expect($pairs->sort()->values()->all())->toBe([
+        'lake: east, west', 'lake: west, east', 'land: east, west', 'land: west, east', 'sea: east, skerry', 'sea: skerry, east',
+    ]);
+
+    // Two degrees each way, and west of East's land even though it is on a lake.
+    $lake = Border::query()->where('kind', BorderKind::Lake)->whereRelation('polity', 'slug', 'east')->sole();
+    expect($lake->lengthKm)->toEqualWithDelta(313.4, 1)
+        ->and($lake->bearing)->toEqualWithDelta(270, 10);
+});
+
+test('countries that meet at 180° are neighbours, the halves of one country are not', function () {
+    // Skerry lies on both sides of the cut; Atlantis meets it from the east.
+    $this->world->independency('Atlantis');
+    $file = islandOfUnia();
+    $file['arcs'][] = [[178, 0], [2, 0], [0, 4], [-2, 0], [0, -4]];
+    $file['arcs'][] = [[-180, 0], [2, 0], [0, 2], [-2, 0], [0, -2]];
+    $file['arcs'][5] = [[-180, 2], [2, 0], [0, 2], [-2, 0], [0, -2]];
+    $file['objects']['Unitary States']['geometries'][] = ['type' => 'MultiPolygon', 'arcs' => [[[6]], [[7]]], 'id' => 'Skerry'];
+
+    importTopology($file)->assertSuccessful()->execute();
+
+    $borders = Border::query()->with('neighbour', 'polity')->get()->keyBy('polity.slug');
+    expect($borders->keys()->sort()->values()->all())->toBe(['atlantis', 'east', 'skerry', 'west'])
+        ->and($borders['skerry']->neighbour->slug)->toBe('atlantis')
+        ->and($borders['skerry']->lengthKm)->toEqualWithDelta(221.1, 0.1)
+        ->and($borders['atlantis']->lengthKm)->toEqualWithDelta(221.1, 0.1)
+        ->and($borders['atlantis']->bearing)->toEqualWithDelta(270, 2);
+});
+
 test('a second import replaces the first', function () {
     importTopology(islandOfUnia())->assertSuccessful()->execute();
     importTopology(islandOfUnia())->assertSuccessful()->execute();
 
     expect(DB::table('arcs')->count())->toBe(6)
-        ->and(Shape::query()->count())->toBe(4);
+        ->and(Shape::query()->count())->toBe(4)
+        ->and(Border::query()->count())->toBe(2);
 });
 
 test('polities take their area from the map', function () {
